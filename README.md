@@ -11,9 +11,9 @@ Desenvolvimento principal: Bruno C S Moraes · Contribuição ao projeto: [@dilu
 
 Aplicativo Android do ecossistema Cobre. Interface escura com a paleta, o símbolo e a organização visual do Cobre Desktop, adaptados para toque.
 
-## Próxima versão: 0.48.0-rc.1
+## Versão publicada: 0.48.0-rc.1
 
-O Mobile configura os endereços Tailscale do Server e do Desktop no mesmo fluxo, na tela **Conexões → Conectar fora de casa pela VPN**. O APK será publicado na release quando o GitHub Actions terminar. Veja o [histórico completo](CHANGELOG.md).
+O Mobile configura os endereços Tailscale do Server e do Desktop no mesmo fluxo, na tela **Conexões → Conectar fora de casa pela VPN**. [Baixe o APK ou AAB assinados da versão 0.48.0-rc.1](https://github.com/bruncosta077-boop/Cobre-Mobile/releases/tag/mobile-v0.48.0-rc.1). Veja o [histórico completo](CHANGELOG.md).
 
 ### Conexão fora de casa
 
