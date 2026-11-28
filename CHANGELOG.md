@@ -1,5 +1,12 @@
 # Histórico de versões — Cobre Mobile
 
+## 0.48.1-rc.1 — parear Cobre TV pelo QR
+
+- O leitor em Conta Cobre reconhece o QR temporário exibido na TV, confere que ele aponta para o mesmo Cobre Server configurado no celular e autoriza o código de uso único pela conta conectada.
+- Mantém o pareamento Desktop já existente no mesmo leitor. A tela de conta explica que o QR serve tanto para Desktop quanto para TV.
+- Adiciona testes para QR expirado, versão/código inválidos, Server diferente, parâmetros duplicados e bloqueio de HTTP público.
+- Pacote 51. Build e artefatos dependem da execução do GitHub Actions.
+
 ## 0.48.0-rc.1 — configuração remota em um só fluxo
 
 - A tela Conexões agora pede, no mesmo fluxo, os endereços VPN do Cobre Server (`:8080`) e do Desktop (`:8787`); salvar o fluxo atualiza o endereço do Server antes de solicitar autorização.

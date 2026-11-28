@@ -384,22 +384,33 @@ class MainActivity:ComponentActivity(){
                                     else scope.launch {
                                         account=account.copy(busy=true,message="Validando QR e solicitando aprovação…",error=false)
                                         runCatching {
-                                            val pairing=parseDesktopPairingQr(raw)
-                                            val request=accountRepo.requestDesktopAccess(pairing.hostId)
-                                            var approved:DesktopAccessStatus.Approved?=null
-                                            val deadline=SystemClock.elapsedRealtime()+request.expiresInSeconds*1_000L
-                                            while(SystemClock.elapsedRealtime()<deadline){
-                                                delay(2_000)
-                                                when(val result=accountRepo.pollDesktopAccess(pairing.hostId,request.requestId)){
-                                                    DesktopAccessStatus.Pending->account=account.copy(busy=true,message="No Desktop: Configurações → Conta Cobre → Permitir. Pedido válido por até ${request.expiresInSeconds/60} min.",error=false)
-                                                    is DesktopAccessStatus.Approved->{approved=result;break}
+                                            if(raw.trim().startsWith("cobre://tv-pair",ignoreCase=true)){
+                                                val tv=parseTvPairingQr(raw,accountRepo.serverUrl)
+                                                val device=accountRepo.authorizeTv(tv.userCode)
+                                                ScannedCobrePairing(tv=device)
+                                            }else{
+                                                val pairing=parseDesktopPairingQr(raw)
+                                                val request=accountRepo.requestDesktopAccess(pairing.hostId)
+                                                var approved:DesktopAccessStatus.Approved?=null
+                                                val deadline=SystemClock.elapsedRealtime()+request.expiresInSeconds*1_000L
+                                                while(SystemClock.elapsedRealtime()<deadline){
+                                                    delay(2_000)
+                                                    when(val result=accountRepo.pollDesktopAccess(pairing.hostId,request.requestId)){
+                                                        DesktopAccessStatus.Pending->account=account.copy(busy=true,message="No Desktop: Configurações → Conta Cobre → Permitir. Pedido válido por até ${request.expiresInSeconds/60} min.",error=false)
+                                                        is DesktopAccessStatus.Approved->{approved=result;break}
+                                                    }
                                                 }
+                                                approved?:throw CobreIdException("O pedido expirou. Aprove no Desktop dentro do prazo e leia o QR novamente.")
+                                                ScannedCobrePairing(desktop=pairing)
                                             }
-                                            approved?:throw CobreIdException("O pedido expirou. Aprove no Desktop dentro do prazo e leia o QR novamente.")
-                                            pairing
                                         }.onSuccess { pairing ->
-                                            settings.saveDesktopUrl(pairing.origin);settings.requireSecureDesktopAccess();desktopRefreshKey++;desktopAuthorizationRevision++
-                                            account=account.copy(busy=false,message="Desktop pareado e biblioteca conectando. A permissão pode ser renovada por até 30 dias.",error=false)
+                                            if(pairing.tv!=null){
+                                                account=account.copy(busy=false,message="${pairing.tv.name} autorizada. A TV está entrando no Cobre ID.",error=false)
+                                            }else{
+                                                val desktop=pairing.desktop?:throw CobreIdException("QR de conexão vazio.")
+                                                settings.saveDesktopUrl(desktop.origin);settings.requireSecureDesktopAccess();desktopRefreshKey++;desktopAuthorizationRevision++
+                                                account=account.copy(busy=false,message="Desktop pareado e biblioteca conectando. A permissão pode ser renovada por até 30 dias.",error=false)
+                                            }
                                         }.onFailure { error -> account=account.copy(busy=false,message=error.message?:"Não foi possível parear o Desktop.",error=true) }
                                     }
                                 }

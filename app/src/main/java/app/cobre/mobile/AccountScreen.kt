@@ -282,14 +282,14 @@ fun AccountPage(
                                     desktopStatus.startsWith("Conectando") -> "Conectando à rede local…"
                                     desktopStatus.isNotBlank() -> desktopStatus
                                     repository.desktopGrantId() != null -> "Autorização salva · aguardando conexão local"
-                                    else -> "Conecte uma vez pelo QR do Desktop"
+                                    else -> "Conecte o Desktop ou a TV pelo QR"
                                 },
                                 color = if (desktopStatus.startsWith("Computador conectado")) AccountGood else AccountMuted,
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
                     }
-                    Text("Leia o QR exibido no Desktop e aprove o pedido quando ele aparecer. O endereço e a permissão são salvos automaticamente.", color = AccountMuted, style = MaterialTheme.typography.bodySmall)
+                    Text("Leia o QR da tela Conexões do Desktop ou do Cobre TV. Aprove no Desktop quando aparecer um pedido de acesso à biblioteca.", color = AccountMuted, style = MaterialTheme.typography.bodySmall)
                     Button(
                         onClick = onScanDesktop,
                         enabled = !state.busy,
@@ -300,7 +300,7 @@ fun AccountPage(
                         if (state.busy) CircularProgressIndicator(Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
                         else Icon(Icons.Default.QrCodeScanner, null)
                         Spacer(Modifier.width(8.dp))
-                        Text(if (repository.desktopGrantId() == null) "Conectar computador pelo QR" else "Refazer conexão pelo QR")
+                        Text("Ler QR de conexão")
                     }
                     OutlinedButton(
                         onClick = { showDesktopDiscovery = true },
