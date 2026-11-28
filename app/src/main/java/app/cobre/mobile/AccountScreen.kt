@@ -80,6 +80,7 @@ fun AccountPage(
     var showTailnetDialog by remember { mutableStateOf(false) }
     var selectedTailnetHost by remember { mutableStateOf("") }
     var tailnetAddress by remember(desktopOrigin) { mutableStateOf(desktopOrigin.takeIf(DesktopEndpoint::isTailscaleOrigin).orEmpty()) }
+    var tailnetServerAddress by remember(serverUrl) { mutableStateOf(serverUrl.takeIf(DesktopEndpoint::isTailscaleOrigin).orEmpty()) }
 
     DisposableEffect(showDesktopDiscovery) {
         if (showDesktopDiscovery) {
@@ -479,7 +480,19 @@ fun AccountPage(
             title = { Text("Conectar pela VPN") },
             text = {
                 Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Instale Tailscale no computador e no celular e entre na mesma rede privada. Para usar fora de casa, configure também o endereço Cobre Server como http://IP-TAILSCALE-DO-PC:8080 em Alterar Cobre Server. Mantenha o acesso remoto ligado no Desktop.", color = AccountMuted)
+                    Text("Abra o Tailscale no celular e nos computadores que executam o Server e o Desktop; entre na mesma rede privada. Se os dois apps de computador estão no mesmo PC, use o mesmo IP com portas diferentes.", color = AccountMuted)
+                    OutlinedTextField(
+                        value = tailnetServerAddress,
+                        onValueChange = { tailnetServerAddress = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Endereço VPN do Cobre Server") },
+                        placeholder = { Text("http://100.x.x.x:8080") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                        enabled = !state.busy,
+                        colors = accountFieldColors(),
+                    )
+                    Text("Copie o endereço 100.x mostrado no painel do Server. Se Server e Desktop estiverem no mesmo PC, o IP pode ser igual; a porta muda.", color = AccountMuted, style = MaterialTheme.typography.bodySmall)
                     if (desktopDevices.isEmpty()) {
                         Text("Não encontrei um Desktop nesta conta Cobre ID. Entre com a mesma conta usada no computador e atualize os aparelhos.", color = AccountError)
                     } else {
@@ -501,13 +514,16 @@ fun AccountPage(
                         enabled = !state.busy,
                         colors = accountFieldColors(),
                     )
-                    Text("O endereço 100.x ou o nome MagicDNS aparece em Acesso remoto no Desktop. Após solicitar, aprove o pedido no computador. O áudio vai direto pela VPN; o Cobre Server não retransmite mídia.", color = AccountMuted, style = MaterialTheme.typography.bodySmall)
+                    Text("O endereço 100.x ou o nome MagicDNS aparece em Conexões no Desktop. Ao continuar, o endereço do Server será salvo e o pedido será enviado. Aprove no Desktop.", color = AccountMuted, style = MaterialTheme.typography.bodySmall)
                     if (state.busy && state.message.isNotBlank()) Text(state.message, color = AccountMuted, style = MaterialTheme.typography.bodySmall)
                 }
             },
             confirmButton = {
                 TextButton(
-                    enabled = !state.busy && selectedDesktop != null && DesktopEndpoint.isTailscaleOrigin(safeLocalDesktopOrigin(tailnetAddress)) &&
+                    enabled = !state.busy && selectedDesktop != null &&
+                        DesktopEndpoint.isTailscaleOrigin(safeLocalDesktopOrigin(tailnetServerAddress)) &&
+                        runCatching { android.net.Uri.parse(tailnetServerAddress.trim()).port == 8080 }.getOrDefault(false) &&
+                        DesktopEndpoint.isTailscaleOrigin(safeLocalDesktopOrigin(tailnetAddress)) &&
                         runCatching { android.net.Uri.parse(tailnetAddress.trim()).port == 8787 }.getOrDefault(false),
                     onClick = {
                         val endpoint = safeLocalDesktopOrigin(tailnetAddress)
@@ -517,6 +533,8 @@ fun AccountPage(
                         scope.launch {
                             onState(state.copy(busy = true, message = "Solicitando acesso ao Desktop…", error = false))
                             runCatching {
+                                repository.saveServerUrl(tailnetServerAddress)
+                                serverUrl = repository.serverUrl
                                 val request = repository.requestDesktopAccess(hostId)
                                 var approved: DesktopAccessStatus.Approved? = null
                                 val deadline = SystemClock.elapsedRealtime() + request.expiresInSeconds * 1_000L

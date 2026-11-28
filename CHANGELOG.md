@@ -1,5 +1,11 @@
 # Histórico de versões — Cobre Mobile
 
+## 0.48.0-rc.1 — configuração remota em um só fluxo
+
+- A tela Conexões agora pede, no mesmo fluxo, os endereços VPN do Cobre Server (`:8080`) e do Desktop (`:8787`); salvar o fluxo atualiza o endereço do Server antes de solicitar autorização.
+- As instruções dizem onde copiar cada endereço, quando usar o mesmo IP e que o áudio continua direto do Desktop ao Mobile.
+- Pacote 50. Build e publicação pelos fluxos do GitHub Actions.
+
 ## 0.47.0-rc.1 — conexão fora de casa pela VPN
 
 - Mobile aceita o endereço Tailscale do Cobre Server e do Desktop, por IP 100.x ou MagicDNS.

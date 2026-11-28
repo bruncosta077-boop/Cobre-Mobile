@@ -2,7 +2,7 @@
   <img src="assets/branding/cobre-logo.png" alt="Logo do Cobre" width="150">
   <h1>Cobre Mobile</h1>
   <p>Player Android integrado ao ecossistema Cobre</p>
-  <p><strong>Versão atual: 0.47.0-rc.1 — conexão fora de casa pela VPN</strong></p>
+  <p><strong>Versão atual: 0.48.0-rc.1 — configuração VPN em um só fluxo</strong></p>
 </div>
 
 O código do Cobre é proprietário e está disponível publicamente para inspeção. Consulte o [aviso de licença](LICENSE); componentes de terceiros mantêm suas próprias licenças.
@@ -11,16 +11,16 @@ Desenvolvimento principal: Bruno C S Moraes · Contribuição ao projeto: [@dilu
 
 Aplicativo Android do ecossistema Cobre. Interface escura com a paleta, o símbolo e a organização visual do Cobre Desktop, adaptados para toque.
 
-## Versão publicada: 0.47.0-rc.1
+## Próxima versão: 0.48.0-rc.1
 
-Conecte Mobile e computadores pela VPN Tailscale quando estiver fora da rede de casa. [Baixe o APK ou AAB da versão 0.47.0-rc.1](https://github.com/bruncosta077-boop/Cobre-Mobile/releases/tag/mobile-v0.47.0-rc.1). Veja o [histórico completo](CHANGELOG.md).
+O Mobile configura os endereços Tailscale do Server e do Desktop no mesmo fluxo, na tela **Conexões → Conectar fora de casa pela VPN**. O APK será publicado na release quando o GitHub Actions terminar. Veja o [histórico completo](CHANGELOG.md).
 
 ### Conexão fora de casa
 
-1. Instale o Tailscale no Android e nos computadores que executam o Cobre Server e o Cobre Desktop. Entre na mesma rede privada nos aparelhos.
-2. Mantenha o Cobre Server ativo e copie no painel o endereço VPN dele (**http://100.x.x.x:8080**). No Mobile, abra **Conexões → Alterar Cobre Server**, salve esse endereço e reconecte à conta.
-3. No Desktop, ative **Acesso remoto** e copie o endereço VPN exibido (**http://100.x.x.x:8787**).
-4. No Mobile, abra **Conexões → Conectar fora de casa pela VPN**, informe o endereço do Desktop e solicite acesso. Aprove o pedido no Desktop.
+1. Instale e abra o Tailscale no Android e nos computadores do Cobre Server e Desktop. Entre no mesmo tailnet em todos; se Server e Desktop estiverem no mesmo PC, use o mesmo IP com portas diferentes.
+2. No Server, abra **Conexões** e copie o endereço VPN http://100.x.x.x:8080.
+3. No Desktop, abra **Conexões**, ligue o acesso remoto e copie o endereço VPN http://100.x.x.x:8787.
+4. No Mobile, abra **Conexões → Conectar fora de casa pela VPN**. Preencha os dois endereços, escolha o Desktop e solicite acesso; aprove no Desktop.
 
 Se Server e Desktop estiverem em computadores diferentes, use o endereço Tailscale de cada um. O Server coordena a conta e a autorização; a biblioteca e o áudio vão diretamente do Desktop ao Mobile pelo túnel VPN. Não abra portas no roteador.
 
