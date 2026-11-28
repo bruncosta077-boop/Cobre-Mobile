@@ -11,9 +11,18 @@ Desenvolvimento principal: Bruno C S Moraes · Contribuição ao projeto: [@dilu
 
 Aplicativo Android do ecossistema Cobre. Interface escura com a paleta, o símbolo e a organização visual do Cobre Desktop, adaptados para toque.
 
-## Versão preparada: 0.47.0-rc.1
+## Versão publicada: 0.47.0-rc.1
 
-Conecte Mobile e computadores pela VPN Tailscale quando estiver fora da rede de casa. Veja o [histórico completo](CHANGELOG.md).
+Conecte Mobile e computadores pela VPN Tailscale quando estiver fora da rede de casa. [Baixe o APK ou AAB da versão 0.47.0-rc.1](https://github.com/bruncosta077-boop/Cobre-Mobile/releases/tag/mobile-v0.47.0-rc.1). Veja o [histórico completo](CHANGELOG.md).
+
+### Conexão fora de casa
+
+1. Instale o Tailscale no Android e nos computadores que executam o Cobre Server e o Cobre Desktop. Entre na mesma rede privada nos aparelhos.
+2. Mantenha o Cobre Server ativo e copie no painel o endereço VPN dele (**http://100.x.x.x:8080**). No Mobile, abra **Conexões → Alterar Cobre Server**, salve esse endereço e reconecte à conta.
+3. No Desktop, ative **Acesso remoto** e copie o endereço VPN exibido (**http://100.x.x.x:8787**).
+4. No Mobile, abra **Conexões → Conectar fora de casa pela VPN**, informe o endereço do Desktop e solicite acesso. Aprove o pedido no Desktop.
+
+Se Server e Desktop estiverem em computadores diferentes, use o endereço Tailscale de cada um. O Server coordena a conta e a autorização; a biblioteca e o áudio vão diretamente do Desktop ao Mobile pelo túnel VPN. Não abra portas no roteador.
 
 O backup leva aparência, áudio, e-mail e endereços do Server/Desktop para outra instalação. Senhas, tokens, concessões e permissões de pasta não são exportados.
 
