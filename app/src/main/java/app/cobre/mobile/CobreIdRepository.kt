@@ -218,8 +218,8 @@ class CobreIdRepository(context: Context) {
         val uri=runCatching{URI(raw.trim())}.getOrElse{throw CobreIdException("Endereço do Desktop inválido.")}
         val host=uri.host?.lowercase().orEmpty()
         val legacyKeyOnly=uri.rawQuery?.let{it.startsWith("k=")&&it.substringAfter("k=").matches(Regex("[A-Fa-f0-9]{18,128}"))}?:true
-        if(uri.scheme!="http"||uri.userInfo!=null||!legacyKeyOnly||uri.fragment!=null||uri.path.orEmpty().isNotBlank()&&uri.path!="/"||!isPrivateHost(host))
-            throw CobreIdException("Informe o endereço HTTP local do Desktop, sem chave ou caminho.")
+        if(uri.scheme!="http"||uri.userInfo!=null||!legacyKeyOnly||uri.fragment!=null||uri.path.orEmpty().isNotBlank()&&uri.path!="/"||!DesktopEndpoint.isAllowedHost(host))
+            throw CobreIdException("Informe o endereço HTTP local ou Tailscale do Desktop, sem chave ou caminho.")
         return "http://$host${if(uri.port>=0)":${uri.port}" else ""}"
     }
 
@@ -400,25 +400,14 @@ class CobreIdRepository(context: Context) {
         val scheme = uri.scheme?.lowercase()
         val host = uri.host?.lowercase()
         if (scheme !in setOf("https", "http") || host.isNullOrBlank() || uri.userInfo != null || uri.query != null || uri.fragment != null) {
-            throw CobreIdException("Use um endereço HTTPS ou o endereço HTTP privado da sua rede local.")
+            throw CobreIdException("Use o endereço HTTPS ou o endereço local/VPN do Cobre Server.")
         }
-        if (scheme == "http" && !isPrivateHost(host)) {
-            throw CobreIdException("Por segurança, HTTP só é aceito para endereço local. Use HTTPS fora da rede local.")
+        if (scheme == "http" && !DesktopEndpoint.isAllowedHost(host)) {
+            throw CobreIdException("Por segurança, HTTP só é aceito na rede local ou em uma VPN Tailscale. Não use um endereço público.")
         }
         return value
     }
 
-    private fun isPrivateHost(host: String): Boolean {
-        if (host == "localhost" || host == "::1") return true
-        val parts = host.split('.')
-        if (parts.size != 4) return false
-        val octets = parts.map { it.toIntOrNull() ?: return false }
-        if (octets.any { it !in 0..255 }) return false
-        return octets[0] == 10 || octets[0] == 127 ||
-            (octets[0] == 192 && octets[1] == 168) ||
-            (octets[0] == 172 && octets[1] in 16..31) ||
-            (octets[0] == 169 && octets[1] == 254)
-    }
 }
 
 data class CobreDevice(

@@ -24,7 +24,7 @@ class DesktopLibraryRepository {
         val streamPort = if (stream.port == -1) 80 else stream.port
         val expectedPort = if (expected.port == -1) 80 else expected.port
         if (stream.scheme != "http" || expected.scheme != "http" || host != expectedHost || streamPort != expectedPort ||
-            !isPrivateIpv4(host) || stream.userInfo != null || stream.query != null || stream.fragment != null ||
+            !DesktopEndpoint.isAllowedHost(host) || stream.userInfo != null || stream.query != null || stream.fragment != null ||
             expected.userInfo != null || expected.fragment != null ||
             expected.query?.let { !it.matches(Regex("k=[A-Fa-f0-9]{18,128}")) } == true) return null
         val match = Regex("/v1/tracks/(\\d+)/stream").matchEntire(stream.path.orEmpty()) ?: return null
@@ -154,7 +154,7 @@ class DesktopLibraryRepository {
             ?: throw IllegalArgumentException("Cole o endereço exibido em Acesso remoto no Cobre Desktop.")
         val host = uri.host?.lowercase().orEmpty()
         val token = uri.getQueryParameter("k").orEmpty()
-        if (uri.scheme != "http" || !isPrivateIpv4(host) || uri.userInfo != null || uri.fragment != null || !token.matches(Regex("[A-Fa-f0-9]{18,128}"))) {
+        if (uri.scheme != "http" || !DesktopEndpoint.isAllowedHost(host) || uri.userInfo != null || uri.fragment != null || !token.matches(Regex("[A-Fa-f0-9]{18,128}"))) {
             throw IllegalArgumentException("Use o endereço HTTP local completo mostrado pelo Cobre Desktop (normalmente termina em /?k=...).")
         }
         val authority = buildString { append(host); if (uri.port >= 0) append(":${uri.port}") }
@@ -166,21 +166,14 @@ class DesktopLibraryRepository {
             ?: throw IllegalArgumentException("Informe o endereço local do Cobre Desktop.")
         val host = uri.host?.lowercase().orEmpty()
         val legacyKeyOnly=uri.query?.let{query->query.startsWith("k=")&&query.substringAfter("k=").matches(Regex("[A-Fa-f0-9]{18,128}"))}?:true
-        if (uri.scheme != "http" || !isPrivateIpv4(host) || uri.userInfo != null || !legacyKeyOnly || uri.fragment != null ||
+        if (uri.scheme != "http" || !DesktopEndpoint.isAllowedHost(host) || uri.userInfo != null || !legacyKeyOnly || uri.fragment != null ||
             uri.path.orEmpty().isNotBlank() && uri.path != "/") {
-            throw IllegalArgumentException("Use o endereço HTTP local do Desktop, sem a chave antiga (ex.: http://192.168.1.20:8787).")
+            throw IllegalArgumentException("Use o endereço HTTP local ou Tailscale do Desktop, sem chave (ex.: http://100.90.80.70:8787).")
         }
         val authority = buildString { append(host); if (uri.port >= 0) append(":${uri.port}") }
         return "http://$authority"
     }
 
-    private fun isPrivateIpv4(host: String): Boolean {
-        val octets = host.split('.').map { it.toIntOrNull() ?: return false }
-        if (octets.size != 4 || octets.any { it !in 0..255 }) return false
-        val first = octets[0]; val second = octets[1]
-        return first == 10 || (first == 192 && second == 168) || (first == 172 && second in 16..31) ||
-            (first == 169 && second == 254) || (first == 127)
-    }
 }
 
 private fun Track.isDesktopTrack(): Boolean {

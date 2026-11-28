@@ -315,7 +315,8 @@ class MainActivity:ComponentActivity(){
                         val renewed=accountRepo.refreshDesktopGrant()
                         desktopLibrary.loadAuthorized(address,renewed.token)
                     }
-                    desktopTracks=remote.tracks;desktopCatalogResponseMs=remote.catalogResponseMs;desktopStatus="Computador conectado · ${remote.tracks.size} faixas · catálogo respondeu em ${remote.catalogResponseMs} ms"
+                    val route=if(DesktopEndpoint.isTailscaleOrigin(address))"via VPN" else "na rede local"
+                    desktopTracks=remote.tracks;desktopCatalogResponseMs=remote.catalogResponseMs;desktopStatus="Computador conectado $route · ${remote.tracks.size} faixas · catálogo respondeu em ${remote.catalogResponseMs} ms"
                     if(cacheKey!=null&&origin!=null)runCatching{desktopCatalogCache.replace(cacheKey,origin,remote.tracks)}
                 }catch(error:Exception){
                     desktopCatalogResponseMs=null
@@ -425,7 +426,7 @@ class MainActivity:ComponentActivity(){
                                 account=account.copy(busy=false,message="${desktop.name} pareado. A biblioteca está conectando.",error=false)
                             }.onFailure { error->account=account.copy(busy=false,message=error.message?:"Não foi possível conectar ao computador.",error=true) }
                         }
-                    })
+                    },onConnectRemoteDesktop={origin->settings.saveDesktopUrl(origin);settings.requireSecureDesktopAccess();desktopRefreshKey++;desktopAuthorizationRevision++})
                     Page.Settings->SettingsPage(settings,folderUri,desktopStatus,desktopTracks.size,offlineStorage,offlineClearBusy,offlineClearMessage,backupStatus,backupBusy,{exportSettingsBackup.launch("cobre-mobile-configuracoes.json")},{importSettingsBackup.launch(arrayOf("application/json","text/json"))},updateInfo?.let{"Atualização ${it.version} disponível."}?:updateStatus,BuildConfig.PLAY_DISTRIBUTION,updateBusy,updateProgress,updateFile!=null,{folderPicker.launch(folderUri?.let{Uri.parse(it)})},{folderUri?.let{old->runCatching{context.contentResolver.releasePersistableUriPermission(Uri.parse(old),Intent.FLAG_GRANT_READ_URI_PERMISSION)}};settings.setFolder(null);folderUri=null},{
                         if(!offlineClearBusy){
                             val offlineUris=offlineTracks.mapTo(hashSetOf()){it.uri}

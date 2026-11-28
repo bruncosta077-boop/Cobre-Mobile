@@ -1,5 +1,13 @@
 # Histórico de versões — Cobre Mobile
 
+## 0.47.0-rc.1 — conexão fora de casa pela VPN
+
+- Mobile aceita o endereço Tailscale do Cobre Server e do Desktop, por IP 100.x ou MagicDNS.
+- O Server permite origens da rede local e do Tailscale; conexões públicas continuam bloqueadas.
+- A tela de conexão explica que o endereço VPN do Server é configurado uma vez em “Alterar Cobre Server”; depois, o acesso ao Desktop continua sendo aprovado pelo Cobre ID.
+- Biblioteca e áudio seguem diretamente do Desktop ao Mobile pelo túnel Tailscale, sem relay de mídia e sem encaminhamento de portas.
+- Pacote 49. Testes e publicação pelo GitHub Actions.
+
 ## 0.46.0-rc.1 — recuperação automática do espaço offline
 
 - Ao abrir a biblioteca offline, o app remove downloads temporários interrompidos por encerramento inesperado e arquivos de áudio órfãos que não constam no índice local.

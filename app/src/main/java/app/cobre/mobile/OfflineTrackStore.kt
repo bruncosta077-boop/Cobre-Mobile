@@ -219,9 +219,7 @@ class OfflineTrackStore(context: Context) {
     }.getOrNull()
 
     private fun validateStreamUri(uri: Uri, expectedDesktopUrl: String): Uri {
-        val host = uri.host.orEmpty().split('.').map { it.toIntOrNull() ?: return invalidStream() }
-        val private = host.size == 4 && host.all { it in 0..255 } &&
-            (host[0] == 10 || (host[0] == 192 && host[1] == 168) || (host[0] == 172 && host[1] in 16..31) || (host[0] == 169 && host[1] == 254) || host[0] == 127)
+        val private = DesktopEndpoint.isAllowedHost(uri.host.orEmpty())
         val expected = runCatching { Uri.parse(expectedDesktopUrl.trim()) }.getOrNull() ?: return invalidStream()
         val expectedHost = expected.host.orEmpty().lowercase()
         val port = if (uri.port == -1) 80 else uri.port

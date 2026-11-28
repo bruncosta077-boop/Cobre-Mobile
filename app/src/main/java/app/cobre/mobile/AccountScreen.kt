@@ -9,6 +9,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.ExpandMore
@@ -32,6 +33,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
+import android.os.SystemClock
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private val AccountCard = Color(0xFF191816)
@@ -52,6 +55,7 @@ fun AccountPage(
     onAccountDeleted: () -> Unit = {},
     onScanDesktop: () -> Unit = {},
     onDiscoveredDesktop: (DiscoveredDesktop) -> Unit = {},
+    onConnectRemoteDesktop: (String) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -73,6 +77,9 @@ fun AccountPage(
     var showDeleteAccount by remember { mutableStateOf(false) }
     var deletePassword by remember { mutableStateOf("") }
     var useAnotherAccount by remember { mutableStateOf(false) }
+    var showTailnetDialog by remember { mutableStateOf(false) }
+    var selectedTailnetHost by remember { mutableStateOf("") }
+    var tailnetAddress by remember(desktopOrigin) { mutableStateOf(desktopOrigin.takeIf(DesktopEndpoint::isTailscaleOrigin).orEmpty()) }
 
     DisposableEffect(showDesktopDiscovery) {
         if (showDesktopDiscovery) {
@@ -188,7 +195,7 @@ fun AccountPage(
                             singleLine = true,
                             colors = accountFieldColors(),
                         )
-                        Text("Use o endereço do Server na mesma rede do computador.", color = AccountMuted, style = MaterialTheme.typography.bodySmall)
+                        Text("Em casa, use o endereço local. Fora de casa, instale Tailscale no celular e no PC e use http://IP-TAILSCALE-DO-PC:8080. O túnel VPN protege a conexão; não abra portas no roteador.", color = AccountMuted, style = MaterialTheme.typography.bodySmall)
                     } else {
                         TextButton(onClick = { showServerEditor = true }, contentPadding = PaddingValues(0.dp)) {
                             Text("Alterar Cobre Server", color = AccountMuted)
@@ -270,7 +277,7 @@ fun AccountPage(
                             Text("Biblioteca do computador", color = AccountText, fontWeight = FontWeight.SemiBold)
                             Text(
                                 when {
-                                    desktopStatus.startsWith("Computador conectado") -> "$desktopTrackCount faixas disponíveis"
+                                    desktopStatus.startsWith("Computador conectado") -> "$desktopTrackCount faixas disponíveis · ${if (DesktopEndpoint.isTailscaleOrigin(desktopOrigin)) "VPN" else "rede local"}"
                                     desktopStatus.startsWith("Conectando") -> "Conectando à rede local…"
                                     desktopStatus.isNotBlank() -> desktopStatus
                                     repository.desktopGrantId() != null -> "Autorização salva · aguardando conexão local"
@@ -303,6 +310,19 @@ fun AccountPage(
                         Icon(Icons.Default.Search, null)
                         Spacer(Modifier.width(8.dp))
                         Text("Encontrar na rede local")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            selectedTailnetHost = state.devices.firstOrNull { it.type.equals("desktop", true) }?.id.orEmpty()
+                            showTailnetDialog = true
+                        },
+                        enabled = !state.busy,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(24.dp),
+                    ) {
+                        Icon(Icons.Default.Cloud, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Conectar fora de casa pela VPN")
                     }
 
                     if (repository.desktopGrantId() != null) {
@@ -422,7 +442,7 @@ fun AccountPage(
                 }, enabled = !state.busy) { Text("Sair da conta", color = AccountMuted) }
             }
         }
-        Text("O Cobre Server confirma a permissão. Biblioteca e áudio seguem diretamente do computador para o celular na rede local.", color = AccountMuted, style = MaterialTheme.typography.bodySmall)
+        Text("O Cobre Server confirma a permissão. Biblioteca e áudio seguem diretamente do computador ao celular; pela VPN Tailscale, a conexão também funciona fora de casa sem abrir portas no roteador.", color = AccountMuted, style = MaterialTheme.typography.bodySmall)
         Spacer(Modifier.height(10.dp))
     }
 
@@ -431,7 +451,7 @@ fun AccountPage(
             onDismissRequest = { showDesktopDiscovery = false },
             title = { Text("Computadores na rede") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("A descoberta mostra apenas computadores Cobre próximos. O acesso ainda precisa ser aprovado no Desktop.", color = AccountMuted)
                     if (discoveredDesktops.isEmpty()) Text(discoveryMessage, color = AccountMuted)
                     discoveredDesktops.forEach { desktop ->
@@ -448,6 +468,78 @@ fun AccountPage(
                 }
             },
             confirmButton = { TextButton(onClick = { showDesktopDiscovery = false }) { Text("Fechar") } },
+        )
+    }
+
+    if (showTailnetDialog) {
+        val desktopDevices = state.devices.filter { it.type.equals("desktop", true) }
+        val selectedDesktop = desktopDevices.firstOrNull { it.id == selectedTailnetHost }
+        AlertDialog(
+            onDismissRequest = { if (!state.busy) showTailnetDialog = false },
+            title = { Text("Conectar pela VPN") },
+            text = {
+                Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Instale Tailscale no computador e no celular e entre na mesma rede privada. Para usar fora de casa, configure também o endereço Cobre Server como http://IP-TAILSCALE-DO-PC:8080 em Alterar Cobre Server. Mantenha o acesso remoto ligado no Desktop.", color = AccountMuted)
+                    if (desktopDevices.isEmpty()) {
+                        Text("Não encontrei um Desktop nesta conta Cobre ID. Entre com a mesma conta usada no computador e atualize os aparelhos.", color = AccountError)
+                    } else {
+                        Text("Escolha o Desktop", color = AccountText, fontWeight = FontWeight.SemiBold)
+                        desktopDevices.forEach { device ->
+                            OutlinedButton(onClick = { selectedTailnetHost = device.id }, modifier = Modifier.fillMaxWidth(), enabled = !state.busy) {
+                                Text("${device.name} · ${if (device.online) "online" else "última presença"}", color = AccountText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = tailnetAddress,
+                        onValueChange = { tailnetAddress = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Endereço VPN do Desktop") },
+                        placeholder = { Text("http://100.90.80.70:8787") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                        enabled = !state.busy,
+                        colors = accountFieldColors(),
+                    )
+                    Text("O endereço 100.x ou o nome MagicDNS aparece em Acesso remoto no Desktop. Após solicitar, aprove o pedido no computador. O áudio vai direto pela VPN; o Cobre Server não retransmite mídia.", color = AccountMuted, style = MaterialTheme.typography.bodySmall)
+                    if (state.busy && state.message.isNotBlank()) Text(state.message, color = AccountMuted, style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !state.busy && selectedDesktop != null && DesktopEndpoint.isTailscaleOrigin(safeLocalDesktopOrigin(tailnetAddress)) &&
+                        runCatching { android.net.Uri.parse(tailnetAddress.trim()).port == 8787 }.getOrDefault(false),
+                    onClick = {
+                        val endpoint = safeLocalDesktopOrigin(tailnetAddress)
+                        val hostId = selectedDesktop?.id
+                        if (endpoint == null || hostId == null) return@TextButton
+                        showTailnetDialog = false
+                        scope.launch {
+                            onState(state.copy(busy = true, message = "Solicitando acesso ao Desktop…", error = false))
+                            runCatching {
+                                val request = repository.requestDesktopAccess(hostId)
+                                var approved: DesktopAccessStatus.Approved? = null
+                                val deadline = SystemClock.elapsedRealtime() + request.expiresInSeconds * 1_000L
+                                while (SystemClock.elapsedRealtime() < deadline) {
+                                    delay(2_000)
+                                    when (val result = repository.pollDesktopAccess(hostId, request.requestId)) {
+                                        DesktopAccessStatus.Pending -> onState(state.copy(busy = true, message = "Aprove o pedido de acesso no Cobre Desktop.", error = false))
+                                        is DesktopAccessStatus.Approved -> { approved = result; break }
+                                    }
+                                }
+                                approved ?: throw CobreIdException("O pedido expirou. Tente novamente e aprove no Desktop dentro do prazo.")
+                                endpoint
+                            }.onSuccess { origin ->
+                                onConnectRemoteDesktop(origin)
+                                onState(state.copy(busy = false, message = "Acesso aprovado. Conectando ao Desktop pela VPN…", error = false))
+                            }.onFailure { error ->
+                                onState(state.copy(busy = false, message = error.message ?: "Não foi possível conectar pela VPN.", error = true))
+                            }
+                        }
+                    },
+                ) { Text("Solicitar acesso") }
+            },
+            dismissButton = { TextButton(onClick = { showTailnetDialog = false }, enabled = !state.busy) { Text("Cancelar") } },
         )
     }
 
