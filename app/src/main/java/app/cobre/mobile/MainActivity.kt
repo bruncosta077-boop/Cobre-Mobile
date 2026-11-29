@@ -44,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -90,8 +91,10 @@ class MainActivity:ComponentActivity(){
     override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState); player=PlayerController(applicationContext)
         setContent {
             val settings=remember{MobileSettings(applicationContext)}
-            MaterialTheme(colorScheme=darkColorScheme(primary=Color(settings.accentPrimary.toLong() and 0xFFFFFFFFL),onPrimary=Color.White,secondary=Color(settings.accentSecondary.toLong() and 0xFFFFFFFFL),background=Bg,onBackground=Tx,surface=Panel,onSurface=Tx,surfaceVariant=CardBg,onSurfaceVariant=Mu)){
-                Surface(Modifier.fillMaxSize(),color=Bg){App(player,settings)}
+            val accent=Color(settings.accentPrimary.toLong() and 0xFFFFFFFFL)
+            // Tema com os tokens do Cobre Desktop; o destaque continua sendo a paleta escolhida pela pessoa.
+            MaterialTheme(colorScheme=darkColorScheme(primary=accent,onPrimary=Color(onAccentInk(accent.toArgb())),secondary=Color(settings.accentSecondary.toLong() and 0xFFFFFFFFL),background=CobreColors.Carvao,onBackground=CobreColors.Creme,surface=CobreColors.Grafite,onSurface=CobreColors.Creme,surfaceVariant=CobreColors.Elevado,onSurfaceVariant=CobreColors.Pedra,surfaceContainer=CobreColors.Elevado,surfaceContainerHigh=CobreColors.Elevado,outline=CobreColors.Trilho,outlineVariant=CobreColors.Linha),typography=CobreTypography){
+                Surface(Modifier.fillMaxSize(),color=CobreColors.Carvao){App(player,settings)}
             }
         }
     }

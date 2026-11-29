@@ -32,6 +32,23 @@ internal object CobreColors {
     val Cobre = Color(0xFFC9773F)
     val Brilho = Color(0xFFE6A06A)
     val Patina = Color(0xFF6FB5A5)
+    val Elevado = Color(0xFF1D1A18)
+    val Rebaixado = Color(0xFF0E0D0C)
+    val Apagado = Color(0xFF6B635B)
+}
+
+/** Tipografia do Desktop: Bricolage Grotesque em tudo, títulos pesados e apertados, rótulos pequenos em mono. */
+internal val CobreTypography: androidx.compose.material3.Typography = androidx.compose.material3.Typography().let { base ->
+    fun androidx.compose.ui.text.TextStyle.display() = copy(fontFamily = CobreDisplay)
+    fun androidx.compose.ui.text.TextStyle.heavy() = copy(fontFamily = CobreDisplay, fontWeight = FontWeight.ExtraBold, letterSpacing = androidx.compose.ui.unit.TextUnit(-0.03f, androidx.compose.ui.unit.TextUnitType.Em))
+    base.copy(
+        displayLarge = base.displayLarge.heavy(), displayMedium = base.displayMedium.heavy(), displaySmall = base.displaySmall.heavy(),
+        headlineLarge = base.headlineLarge.heavy(), headlineMedium = base.headlineMedium.heavy(), headlineSmall = base.headlineSmall.heavy(),
+        titleLarge = base.titleLarge.heavy(), titleMedium = base.titleMedium.display(), titleSmall = base.titleSmall.display(),
+        bodyLarge = base.bodyLarge.display(), bodyMedium = base.bodyMedium.display(), bodySmall = base.bodySmall.display(),
+        labelLarge = base.labelLarge.display(), labelMedium = base.labelMedium.display(),
+        labelSmall = base.labelSmall.copy(fontFamily = CobreMono, fontWeight = FontWeight.Medium),
+    )
 }
 
 /** Movimento "aquecer" do Desktop: cubic-bezier(.22,.8,.24,1). */
