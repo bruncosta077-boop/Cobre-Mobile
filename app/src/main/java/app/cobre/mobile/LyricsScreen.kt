@@ -183,10 +183,12 @@ private const val USER_SCROLL_PAUSE_MS = 4_000L
                     .background(Color(0x0DECE6DF)).border(1.dp, Color.White.copy(alpha = .07f), panel)
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
-                WaveSeekBar(track, positionMs, durationMs, accent, bars = 48, height = 26.dp, onSeek = onSeek)
+                var scrubMs by remember { mutableStateOf<Long?>(null) }
+                WaveSeekBar(track, positionMs, durationMs, accent, bars = 48, height = 26.dp, onScrub = { scrubMs = it }, onSeek = onSeek)
+                val shownMs = scrubMs ?: positionMs
                 Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(time(positionMs), color = CobreColors.Pedra, fontFamily = CobreMono, fontSize = 11.sp)
-                    Text("-${time((durationMs - positionMs).coerceAtLeast(0))}", color = CobreColors.Pedra, fontFamily = CobreMono, fontSize = 11.sp)
+                    Text(time(shownMs), color = CobreColors.Pedra, fontFamily = CobreMono, fontSize = 11.sp)
+                    Text("-${time((durationMs - shownMs).coerceAtLeast(0))}", color = CobreColors.Pedra, fontFamily = CobreMono, fontSize = 11.sp)
                 }
                 Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onPrevious, modifier = Modifier.size(48.dp)) { Icon(Icons.Default.SkipPrevious, "Anterior", tint = CobreColors.Creme, modifier = Modifier.size(26.dp)) }

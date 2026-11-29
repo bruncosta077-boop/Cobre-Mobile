@@ -135,7 +135,8 @@ internal class WaveformRepository private constructor(context: Context) {
         for (point in 0 until SPARSE_POINTS) {
             coroutineContext.ensureActive()
             extractor.seekTo(durationUs * point / SPARSE_POINTS, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
-            codec.flush()
+            // No primeiro ponto o codec acabou de iniciar: flush aqui descartaria os dados de configuração em alguns decodificadores.
+            if (point > 0) codec.flush()
             var attempts = 0
             var inputDone = false
             while (attempts++ < 64) {

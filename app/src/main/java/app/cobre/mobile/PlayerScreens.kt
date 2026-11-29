@@ -189,13 +189,15 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
         value=if(dynamicAlbumColors&&current!=null) artworkRepository.dominantColor(current,remoteCover,grantToken)?.let(::Color)?:defaultAccent else defaultAccent
     }
     val ink=Color(onAccentInk(albumAccent.toArgb()))
-    var showLyrics by remember(current?.uri){mutableStateOf(false)};var lyricsRequested by remember(current?.uri){mutableStateOf(false)};var lyricsLoading by remember(current?.uri){mutableStateOf(false)};var lyrics by remember(current?.uri){mutableStateOf<TrackLyrics?>(null)}
+    // A tela da letra continua aberta ao trocar de faixa; só o conteúdo da letra é por faixa.
+    var showLyrics by remember{mutableStateOf(false)};var scrubMs by remember{mutableStateOf<Long?>(null)};var lyricsRequested by remember(current?.uri){mutableStateOf(false)};var lyricsLoading by remember(current?.uri){mutableStateOf(false)};var lyrics by remember(current?.uri){mutableStateOf<TrackLyrics?>(null)}
     val lyricsRepo=remember{LyricsRepository(context)};val lyricScope=rememberCoroutineScope()
     fun requestLyrics(){
         showLyrics=true
         val track=current?:return
         if(!lyricsRequested){lyricsRequested=true;lyricsLoading=true;lyricScope.launch{lyrics=runCatching{lyricsRepo.load(track)}.getOrNull();lyricsLoading=false}}
     }
+    LaunchedEffect(current?.uri,showLyrics){if(showLyrics)requestLyrics()}
     val desktopRepository=remember{DesktopLibraryRepository()}
     val desktopTrackId=current?.let{desktopRepository.desktopTrackIdForRemotePlayback(it,desktopOrigin)}
     var confirmDesktopPlayback by remember(current?.uri){mutableStateOf(false)}
@@ -209,7 +211,8 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
         drawRect(CobreColors.Carvao)
         drawRect(Brush.radialGradient(0f to glowCenter,.55f to Color(0xFF1A1512),1f to CobreColors.Carvao,center=Offset(size.width*.5f,size.height*.3f),radius=size.width*.9f))
     }.navigationBarsPadding()){
-        Column(Modifier.fillMaxSize()){
+        // Com a letra aberta o player não é composto: o vinil para de animar e o TalkBack não alcança controles escondidos.
+        if(!showLyrics)Column(Modifier.fillMaxSize()){
             Row(Modifier.fillMaxWidth().height(58.dp).padding(horizontal=10.dp),verticalAlignment=Alignment.CenterVertically){
                 IconButton(onClick=onClose){Icon(Icons.Default.KeyboardArrowDown,"Minimizar player",tint=CobreColors.Creme)}
                 Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally){
@@ -238,10 +241,11 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
                         Icon(if(isFavorite)Icons.Default.Favorite else Icons.Default.FavoriteBorder,if(isFavorite)"Remover dos favoritos" else "Adicionar aos favoritos",tint=albumAccent,modifier=Modifier.size(22.dp))
                     }
                 }
-                WaveSeekBar(current,s.positionMs,s.durationMs,albumAccent,modifier=Modifier.padding(start=18.dp,end=18.dp,top=16.dp),onSeek=player::seekTo)
+                WaveSeekBar(current,s.positionMs,s.durationMs,albumAccent,modifier=Modifier.padding(start=18.dp,end=18.dp,top=16.dp),onScrub={scrubMs=it},onSeek=player::seekTo)
+                val shownMs=scrubMs?:s.positionMs
                 Row(Modifier.fillMaxWidth().padding(horizontal=24.dp),horizontalArrangement=Arrangement.SpaceBetween){
-                    Text(time(s.positionMs),color=CobreColors.Pedra,fontFamily=CobreMono,fontSize=11.sp)
-                    Text("-${time((s.durationMs-s.positionMs).coerceAtLeast(0))}",color=CobreColors.Pedra,fontFamily=CobreMono,fontSize=11.sp)
+                    Text(time(shownMs),color=CobreColors.Pedra,fontFamily=CobreMono,fontSize=11.sp)
+                    Text("-${time((s.durationMs-shownMs).coerceAtLeast(0))}",color=CobreColors.Pedra,fontFamily=CobreMono,fontSize=11.sp)
                 }
                 Row(Modifier.fillMaxWidth().padding(top=10.dp),horizontalArrangement=Arrangement.Center,verticalAlignment=Alignment.CenterVertically){
                     ModeToggle(Icons.Default.Shuffle,if(s.shuffleEnabled)"Desativar aleatório" else "Ativar aleatório",s.shuffleEnabled,albumAccent,player::toggleShuffle)

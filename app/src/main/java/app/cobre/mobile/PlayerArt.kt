@@ -70,10 +70,12 @@ import kotlin.math.min
     bars: Int = 52,
     height: Dp = 34.dp,
     modifier: Modifier = Modifier,
+    onScrub: (Long?) -> Unit = {},
     onSeek: (Long) -> Unit,
 ) {
     val context = LocalContext.current
     val peaks by produceState<FloatArray?>(null, track?.uri) {
+        value = null // não mostra a onda da faixa anterior enquanto decodifica a nova
         value = track?.let { WaveformRepository.get(context).load(it) }
     }
     val shaped = remember(peaks, bars) { peaks?.let { resamplePeaks(it, bars) } }
@@ -82,6 +84,9 @@ import kotlin.math.min
     val end = durationMs.coerceAtLeast(0).toFloat()
     val value = if (scrubbing) preview else positionMs.coerceIn(0, durationMs.coerceAtLeast(0)).toFloat()
     val seek by rememberUpdatedState(onSeek)
+    val scrub by rememberUpdatedState(onScrub)
+    // Se a duração mudar no meio do arraste o gesto reinicia; não deixa a prévia presa.
+    LaunchedEffect(end) { if (scrubbing) { scrubbing = false; scrub(null) } }
     Canvas(
         modifier.fillMaxWidth().height(height)
             .semantics {
@@ -96,11 +101,15 @@ import kotlin.math.min
             .pointerInput(end) {
                 val inset = 6.dp.toPx()
                 detectHorizontalDragGestures(
-                    onDragStart = { if (end > 0f) { scrubbing = true; preview = positionAt(it.x, size.width.toFloat(), inset, 0f, end) } },
-                    onDragEnd = { if (scrubbing) { seek(preview.toLong()); scrubbing = false } },
-                    onDragCancel = { scrubbing = false },
+                    onDragStart = {
+                        if (end > 0f) { scrubbing = true; preview = positionAt(it.x, size.width.toFloat(), inset, 0f, end); scrub(preview.toLong()) }
+                    },
+                    onDragEnd = { if (scrubbing) { seek(preview.toLong()); scrubbing = false; scrub(null) } },
+                    onDragCancel = { scrubbing = false; scrub(null) },
                     onHorizontalDrag = { change, _ ->
-                        if (end > 0f) { change.consume(); preview = positionAt(change.position.x, size.width.toFloat(), inset, 0f, end) }
+                        if (end > 0f && scrubbing) {
+                            change.consume(); preview = positionAt(change.position.x, size.width.toFloat(), inset, 0f, end); scrub(preview.toLong())
+                        }
                     },
                 )
             },
@@ -111,7 +120,7 @@ import kotlin.math.min
         val usable = size.width - 2 * inset
         val barWidth = ((usable - gap * (bars - 1)) / bars).coerceAtLeast(1f)
         val progress = if (end > 0f) (value / end).coerceIn(0f, 1f) else 0f
-        val played = Brush.verticalGradient(listOf(CobreColors.Brilho, accent))
+        val played = Brush.verticalGradient(listOf(CobreColors.Brilho, accent), startY = 0f, endY = size.height)
         val radius = CornerRadius(min(barWidth / 2, 2.dp.toPx()))
         for (i in 0 until bars) {
             val level = max(.12f, (shaped?.getOrNull(i) ?: 0f) * .92f)
