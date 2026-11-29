@@ -65,7 +65,7 @@ internal class WaveformRepository private constructor(context: Context) {
             }
             if (size < 0) size = runCatching { app.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } }.getOrNull() ?: -1L
         }
-        val digest = MessageDigest.getInstance("SHA-1").digest("$uri|$size|$modified".toByteArray())
+        val digest = MessageDigest.getInstance("SHA-1").digest("v2|$uri|$size|$modified".toByteArray())
         return digest.joinToString("") { "%02x".format(it) }
     }
 
@@ -101,10 +101,10 @@ internal class WaveformRepository private constructor(context: Context) {
             codec = decoder
             decoder.configure(format, null, null, 0)
             decoder.start()
-            val buckets = FloatArray(WAVE_PEAKS)
+            val buckets = EnergyBuckets(WAVE_PEAKS)
             if (durationUs > LONG_TRACK_US) decodeSparse(extractor, decoder, durationUs, buckets)
             else decodeFull(extractor, decoder, durationUs, buckets)
-            return peaksFromPcm(buckets, WAVE_PEAKS)
+            return buckets.levels()
         } finally {
             runCatching { codec?.stop() }
             runCatching { codec?.release() }
@@ -112,7 +112,7 @@ internal class WaveformRepository private constructor(context: Context) {
         }
     }
 
-    private suspend fun decodeFull(extractor: MediaExtractor, codec: MediaCodec, durationUs: Long, buckets: FloatArray) {
+    private suspend fun decodeFull(extractor: MediaExtractor, codec: MediaCodec, durationUs: Long, buckets: EnergyBuckets) {
         val info = MediaCodec.BufferInfo()
         var inputDone = false
         var idleAfterInput = 0
@@ -130,7 +130,7 @@ internal class WaveformRepository private constructor(context: Context) {
     }
 
     /** Faixas longas: um buffer em cada um de SPARSE_POINTS pontos espalhados, em vez da faixa inteira. */
-    private suspend fun decodeSparse(extractor: MediaExtractor, codec: MediaCodec, durationUs: Long, buckets: FloatArray) {
+    private suspend fun decodeSparse(extractor: MediaExtractor, codec: MediaCodec, durationUs: Long, buckets: EnergyBuckets) {
         val info = MediaCodec.BufferInfo()
         for (point in 0 until SPARSE_POINTS) {
             coroutineContext.ensureActive()
@@ -168,7 +168,15 @@ internal class WaveformRepository private constructor(context: Context) {
         }
     }
 
-    private fun accumulate(codec: MediaCodec, index: Int, info: MediaCodec.BufferInfo, durationUs: Long, buckets: FloatArray) {
+    /** Energia acumulada por janela de tempo: soma dos quadrados das amostras (−1..1) e quantidade. */
+    private class EnergyBuckets(size: Int) {
+        val sumSquares = DoubleArray(size)
+        val counts = LongArray(size)
+        val size get() = counts.size
+        fun levels(): FloatArray = FloatArray(size) { rmsDb(sumSquares[it], counts[it]) }
+    }
+
+    private fun accumulate(codec: MediaCodec, index: Int, info: MediaCodec.BufferInfo, durationUs: Long, buckets: EnergyBuckets) {
         if (info.size <= 0) return
         val buffer = codec.getOutputBuffer(index) ?: return
         buffer.position(info.offset); buffer.limit(info.offset + info.size)
@@ -176,16 +184,18 @@ internal class WaveformRepository private constructor(context: Context) {
         val outFormat = codec.outputFormat
         val isFloat = outFormat.containsKey(MediaFormat.KEY_PCM_ENCODING) &&
             outFormat.getInteger(MediaFormat.KEY_PCM_ENCODING) == AudioFormat.ENCODING_PCM_FLOAT
-        var peak = buckets[bucket]
+        var sum = 0.0
+        var count = 0L
         val ordered = buffer.order(ByteOrder.nativeOrder())
         if (isFloat) {
             val floats = ordered.asFloatBuffer()
-            while (floats.hasRemaining()) { val a = abs(floats.get()); if (a > peak) peak = a }
+            while (floats.hasRemaining()) { val s = floats.get().toDouble(); if (!s.isNaN()) { sum += s * s; count++ } }
         } else {
             val shorts = ordered.asShortBuffer()
-            while (shorts.hasRemaining()) { val a = abs(shorts.get().toInt()) / 32768f; if (a > peak) peak = a }
+            while (shorts.hasRemaining()) { val s = shorts.get() / 32768.0; sum += s * s; count++ }
         }
-        buckets[bucket] = peak
+        buckets.sumSquares[bucket] += sum
+        buckets.counts[bucket] += count
     }
 
     companion object {
