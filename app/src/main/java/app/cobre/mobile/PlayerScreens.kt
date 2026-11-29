@@ -190,7 +190,7 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=26.dp),horizontalAlignment=Alignment.CenterHorizontally){
                 Spacer(Modifier.height(12.dp))
                 Box(Modifier.fillMaxWidth(.78f).aspectRatio(1f).clip(RoundedCornerShape(18.dp)).background(CardBg),contentAlignment=Alignment.Center){
-                    if(vinylEnabled)VinylRecord(current,s.playing,Modifier.fillMaxSize())else Cover(current,Modifier.fillMaxSize())
+                    if(vinylEnabled)VinylRecord(current,s.playing,albumAccent,Modifier.fillMaxSize())else Cover(current,Modifier.fillMaxSize())
                 }
                 Spacer(Modifier.height(18.dp))
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
@@ -301,22 +301,6 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
         dismissButton={TextButton(onClick={showPlaylistDialog=false}){Text("Cancelar",color=Mu)}}
     )
     if(showLyrics) LyricsSheet(current?.title.orEmpty(),current?.artist.orEmpty(),lyrics,lyricsLoading,s.positionMs,{showLyrics=false})
-}
-
-@Composable internal fun VinylRecord(track:Track?,playing:Boolean,modifier:Modifier=Modifier){
-    val rotation=remember{Animatable(0f)}
-    LaunchedEffect(playing){if(playing){while(isActive){rotation.animateTo(rotation.value+360f,tween(durationMillis=8_000,easing=LinearEasing))}}else rotation.stop()}
-    Box(modifier.graphicsLayer{rotationZ=rotation.value},contentAlignment=Alignment.Center){
-        androidx.compose.foundation.Canvas(Modifier.fillMaxSize().padding(5.dp)){
-            val radius=size.minDimension/2f
-            val center=androidx.compose.ui.geometry.Offset(size.width/2f,size.height/2f)
-            drawCircle(brush=Brush.radialGradient(listOf(Color(0xFF4B4947),Color(0xFF201F1E),Color(0xFF090909)),center=center,radius=radius),radius=radius,center=center)
-            for(index in 1..15){val ring=radius*(.39f+index*.037f);drawCircle(color=Color.White.copy(alpha=if(index%3==0).12f else .055f),radius=ring,center=center,style=androidx.compose.ui.graphics.drawscope.Stroke(width=1.dp.toPx()))}
-            drawArc(color=Color.White.copy(alpha=.13f),startAngle=210f,sweepAngle=42f,useCenter=false,topLeft=androidx.compose.ui.geometry.Offset(center.x-radius*.82f,center.y-radius*.82f),size=androidx.compose.ui.geometry.Size(radius*1.64f,radius*1.64f),style=androidx.compose.ui.graphics.drawscope.Stroke(width=radius*.035f))
-            drawCircle(color=Color(0xFF090909),radius=radius*.34f,center=center)
-        }
-        Cover(track,Modifier.fillMaxSize(.48f).clip(CircleShape))
-    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
