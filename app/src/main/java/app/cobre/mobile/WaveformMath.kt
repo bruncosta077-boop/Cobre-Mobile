@@ -42,6 +42,24 @@ internal fun positionAt(x: Float, width: Float, insetPx: Float, start: Float, en
     return start + (end - start) * fraction
 }
 
+/**
+ * Energia média (RMS) de uma janela em dB, mapeada para 0..1 entre [floorDb] e 0 dB.
+ * Dá relevo à onda: músicas masterizadas têm picos quase iguais, mas a energia varia entre trechos.
+ */
+internal fun rmsDb(sumSquares: Double, count: Long, floorDb: Float = -40f): Float {
+    if (count <= 0L || sumSquares <= 0.0 || floorDb >= 0f) return 0f
+    val rms = kotlin.math.sqrt(sumSquares / count)
+    val db = 20.0 * kotlin.math.log10(rms)
+    val level = ((db - floorDb) / -floorDb).toFloat()
+    return if (level.isNaN()) 0f else level.coerceIn(0f, 1f)
+}
+
+/** Deslocamento vertical da Onda viva em [x]: uma senoide que corre com [phase]. */
+internal fun wavyOffset(x: Float, phase: Float, wavelengthPx: Float, amplitudePx: Float): Float {
+    if (wavelengthPx <= 0f || amplitudePx == 0f) return 0f
+    return amplitudePx * kotlin.math.sin(2f * kotlin.math.PI.toFloat() * x / wavelengthPx - phase)
+}
+
 /** Só arquivos no aparelho são decodificados; faixas transmitidas do Desktop ficam com a onda reta. */
 internal fun isAnalyzableScheme(scheme: String?): Boolean = scheme == "content" || scheme == "file"
 
