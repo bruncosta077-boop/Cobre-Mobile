@@ -457,11 +457,11 @@ class MainActivity:ComponentActivity(){
                 }
             }
             if(playback.hasItem) MiniPlayer(playback,player){fullPlayer=true}
-            NavigationBar(containerColor=Panel){
-                NavigationBarItem(page==Page.Library&&!search||page==Page.Queue||page==Page.Collections,{queueOpenedFromPlayer=false;navigateTo(Page.Library,false);query=""},{Icon(Icons.Default.LibraryMusic,null)},label={Text("Início")},colors=navColors())
-                NavigationBarItem(page==Page.Library&&search,{navigateTo(Page.Library,true);query="";tab=LibraryTab.Tracks;album=null;artist=null},{Icon(Icons.Default.Search,null)},label={Text("Buscar")},colors=navColors())
-                NavigationBarItem(page==Page.Settings||page==Page.Account,{queueOpenedFromPlayer=false;navigateTo(Page.Settings,false)},{Icon(Icons.Default.Settings,null)},label={Text("Ajustes")},colors=navColors())
-            }
+            CobreBottomBar(listOf(
+                CobreNavItem("Início",Icons.Default.Album,page==Page.Library&&!search||page==Page.Queue||page==Page.Collections){queueOpenedFromPlayer=false;navigateTo(Page.Library,false);query=""},
+                CobreNavItem("Buscar",Icons.Default.Search,page==Page.Library&&search){navigateTo(Page.Library,true);query="";tab=LibraryTab.Tracks;album=null;artist=null},
+                CobreNavItem("Ajustes",Icons.Default.Settings,page==Page.Settings||page==Page.Account){queueOpenedFromPlayer=false;navigateTo(Page.Settings,false)},
+            ))
         }
     }
     coverSearchAlbum?.let{selected->CoverSearchDialog(selected,coverArtwork,{coverSearchAlbum=null})}
