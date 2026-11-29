@@ -56,8 +56,21 @@ class PlayerController(context: Context) {
         }, ContextCompat.getMainExecutor(appContext))
     }
 
+    private val coverArtwork by lazy { CoverArtworkRepository(appContext) }
+    private val desktopCovers = DesktopLibraryRepository()
+
+    /** Capa para a notificação e a tela de bloqueio: escolhida pelo usuário, senão a do Desktop; faixas locais usam a embutida. */
+    private fun artworkUri(track: Track): Uri? =
+        runCatching { coverArtwork.coverFile(track)?.let(Uri::fromFile) ?: desktopCovers.coverUri(track) }.getOrNull()
+
     private fun mediaItem(track: Track) = MediaItem.Builder().setMediaId(track.id.toString()).setUri(track.uri)
-        .setMediaMetadata(MediaMetadata.Builder().setTitle(track.title).setArtist(track.artist).setAlbumTitle(track.album).build()).build()
+        .setMediaMetadata(MediaMetadata.Builder().setTitle(track.title).setArtist(track.artist).setAlbumTitle(track.album)
+            .setAlbumArtist(track.albumArtist).setArtworkUri(artworkUri(track))
+            .apply {
+                if (track.trackNumber > 0) setTrackNumber(track.trackNumber)
+                if (track.discNumber > 0) setDiscNumber(track.discNumber)
+                if (track.year > 0) setRecordingYear(track.year)
+            }.build()).build()
 
     private fun applyQueue(tracks: List<Track>, index: Int) {
         if (tracks.isEmpty()) return

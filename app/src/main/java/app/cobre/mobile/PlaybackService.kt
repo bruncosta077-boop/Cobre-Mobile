@@ -19,8 +19,19 @@ import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.datasource.DataSourceBitmapLoader
+import androidx.media3.session.CommandButton
+import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionError
+import androidx.media3.session.SessionResult
+import android.os.Bundle
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.MoreExecutors
+import java.util.concurrent.Executors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -71,6 +82,72 @@ class PlaybackService : MediaSessionService() {
             configureEqualizer(audioSessionId)
         }
     }
+    private val collections by lazy { LibraryCollections.get(this) }
+
+    /** Botões extras da notificação/tela de bloqueio: favoritar e aleatório, com o estado aceso. */
+    private fun mediaButtons(): List<CommandButton> {
+        val player = session?.player
+        val uri = player?.currentMediaItem?.localConfiguration?.uri
+        val favorite = uri != null && collections.isFavoriteUri(uri)
+        val shuffle = player?.shuffleModeEnabled == true
+        return listOf(
+            CommandButton.Builder(if (favorite) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED)
+                .setDisplayName(if (favorite) "Remover dos favoritos" else "Favoritar")
+                .setSessionCommand(SessionCommand(CMD_FAVORITE, Bundle.EMPTY))
+                .build(),
+            CommandButton.Builder(if (shuffle) CommandButton.ICON_SHUFFLE_ON else CommandButton.ICON_SHUFFLE_OFF)
+                .setDisplayName(if (shuffle) "Desativar aleatório" else "Aleatório")
+                .setSessionCommand(SessionCommand(CMD_SHUFFLE, Bundle.EMPTY))
+                .build(),
+        )
+    }
+
+    private fun refreshMediaButtons() {
+        session?.setMediaButtonPreferences(mediaButtons())
+    }
+
+    private val buttonsListener = object : Player.Listener {
+        override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) = refreshMediaButtons()
+        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) = refreshMediaButtons()
+    }
+
+    private val sessionCallback = object : MediaSession.Callback {
+        override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
+            val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+                .add(SessionCommand(CMD_FAVORITE, Bundle.EMPTY))
+                .add(SessionCommand(CMD_SHUFFLE, Bundle.EMPTY))
+                .build()
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                .setAvailableSessionCommands(commands)
+                .setMediaButtonPreferences(mediaButtons())
+                .build()
+        }
+
+        override fun onCustomCommand(session: MediaSession, controller: MediaSession.ControllerInfo, customCommand: SessionCommand, args: Bundle): ListenableFuture<SessionResult> {
+            val player = session.player
+            when (customCommand.customAction) {
+                CMD_SHUFFLE -> player.shuffleModeEnabled = !player.shuffleModeEnabled
+                CMD_FAVORITE -> currentTrack(player)?.let { track -> serviceScope.launch { runCatching { collections.toggleFavorite(track) } } }
+                else -> return Futures.immediateFuture(SessionResult(SessionError.ERROR_NOT_SUPPORTED))
+            }
+            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+        }
+    }
+
+    /** Reconstrói a faixa atual a partir dos metadados do item (mesmo mapeamento do PlayerController). */
+    private fun currentTrack(player: Player): Track? {
+        val item = player.currentMediaItem ?: return null
+        val uri = item.localConfiguration?.uri ?: return null
+        val m = item.mediaMetadata
+        val artist = m.artist?.toString() ?: "Artista desconhecido"
+        return Track(
+            id = item.mediaId.toLongOrNull() ?: uri.toString().hashCode().toLong(), uri = uri,
+            title = m.title?.toString() ?: "Faixa", artist = artist, albumArtist = m.albumArtist?.toString() ?: artist,
+            album = m.albumTitle?.toString() ?: "Sem álbum", trackNumber = m.trackNumber ?: 0, discNumber = m.discNumber ?: 0,
+            durationMs = player.duration.takeIf { it > 0 } ?: 0L, year = m.recordingYear ?: 0,
+        )
+    }
+
     private val grantSecretListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == "desktop_grant_token") updateGrantHeader(httpFactory)
     }
@@ -143,8 +220,20 @@ class PlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true) // pausa ao desconectar o fone
             .build()
         player.addListener(replayGainListener)
+        player.addListener(buttonsListener)
         player.addAnalyticsListener(audioSessionListener)
-        session = MediaSession.Builder(this, player).build()
+        setMediaNotificationProvider(DefaultMediaNotificationProvider.Builder(this).build().apply { setSmallIcon(R.drawable.ic_stat_cobre) })
+        // Mesma fábrica HTTP do áudio: capas do Desktop recebem o Authorization atual. A sessão já guarda a última capa em cache.
+        val bitmapLoader = DataSourceBitmapLoader(
+            MoreExecutors.listeningDecorator(Executors.newSingleThreadExecutor()), DefaultDataSource.Factory(this, cobreHttpFactory)
+        )
+        session = MediaSession.Builder(this, player)
+            .setBitmapLoader(bitmapLoader)
+            .setCallback(sessionCallback)
+            .setMediaButtonPreferences(mediaButtons())
+            .build()
+        serviceScope.launch { runCatching { collections.load() } }
+        serviceScope.launch(Dispatchers.Main) { collections.favoritesVersion.collect { refreshMediaButtons() } }
         grantRefreshJob = serviceScope.launch {
             while (isActive) {
                 val repository=CobreIdRepository(applicationContext)
@@ -300,7 +389,7 @@ class PlaybackService : MediaSessionService() {
         audioPrefs.unregisterOnSharedPreferenceChangeListener(audioPrefsListener)
         grantRefreshJob?.cancel()
         serviceScope.cancel()
-        session?.run { player.removeListener(replayGainListener); player.release(); release() }
+        session?.run { player.removeListener(replayGainListener); player.removeListener(buttonsListener); player.release(); release() }
         releaseEqualizer()
         releaseBassBoost()
         releaseVirtualizer()
@@ -320,3 +409,6 @@ class PlaybackService : MediaSessionService() {
         const val NO_GRANT_RETRY_MS = 60_000L
     }
 }
+
+internal const val CMD_FAVORITE = "app.cobre.FAVORITE"
+internal const val CMD_SHUFFLE = "app.cobre.SHUFFLE"

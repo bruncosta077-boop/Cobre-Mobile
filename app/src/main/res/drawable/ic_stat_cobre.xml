@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Símbolo do Cobre (Cobre/brand/logo/cobre-mark.svg) em branco, para a barra de status e a notificação de mídia. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="184"
+    android:viewportHeight="184">
+    <path
+        android:pathData="M156.62,41.52A82,82 0,1 0,156.62 142.48"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="18"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M46,74L46,110M69,55L69,129M92,38L92,146M115,64L115,120M138,78L138,106"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="8"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+</vector>
