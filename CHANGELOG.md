@@ -1,5 +1,14 @@
 # Histórico de versões — Cobre Mobile
 
+## 0.49.0-rc.1 — player com a cara do Cobre
+
+- Novo player em tela cheia inspirado em toca-discos, com a paleta, as fontes (Bricolage Grotesque e JetBrains Mono) e o botão de cobre do Cobre Desktop.
+- Dois modos de arte alternados pelo botão Vinil: disco girando com braço de toca-discos, que se afasta ao pausar, ou capa quadrada com a moldura de cobre.
+- Progresso em forma de onda, desenhada a partir do áudio das músicas do celular e guardada em cache; faixas transmitidas do computador mostram a onda reta. O tempo acompanha o dedo ao arrastar.
+- A letra saiu do player e abriu numa tela própria, que acompanha a música linha a linha, permite tocar numa linha para pular até ela e tem controles compactos.
+- Notificação e tela de bloqueio com o ícone do Cobre, botões de favoritar e aleatório e capa também para faixas do computador. Favoritos ficam sincronizados entre a notificação e o app.
+- Respeita "remover animações" do Android. Pacote 53. Testes unitários e builds pelo GitHub Actions; ainda sem validação em aparelho antes da publicação.
+
 ## 0.48.2-rc.1 — faixa atual dos aparelhos
 
 - A lista de aparelhos mostra a faixa que está tocando em celulares/TVs conectados à mesma conta, com indicação discreta de tocando ou pausado.
