@@ -126,6 +126,7 @@ class LibraryCollections private constructor(context: Context) {
     }
 
     companion object {
+        private val TRACK_COLUMNS = arrayOf("uri", "media_id", "title", "artist", "album_artist", "album", "track_number", "disc_number", "duration_ms", "year")
         @Volatile private var instance: LibraryCollections? = null
 
         /** Instância única do processo, compartilhada entre a interface e o PlaybackService. */
@@ -287,10 +288,6 @@ class LibraryCollections private constructor(context: Context) {
             }
             db.execSQL("UPDATE playlist_tracks SET uri=$cleanUri WHERE $remoteWithQuery")
         }
-    }
-
-    private companion object {
-        val TRACK_COLUMNS = arrayOf("uri", "media_id", "title", "artist", "album_artist", "album", "track_number", "disc_number", "duration_ms", "year")
     }
 }
 
