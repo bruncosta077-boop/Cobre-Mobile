@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -278,10 +277,12 @@ internal data class CobreNavItem(val label: String, val icon: ImageVector, val s
     // navigationBarsPadding: com edge-to-edge (Android 15+) a barra do sistema ficaria por cima dos itens.
     Column(Modifier.fillMaxWidth().background(CobreColors.Carvao).navigationBarsPadding()) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(CobreColors.Linha))
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceAround) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
             items.forEach { item ->
+                // weight(1f): cada item recebe uma fatia igual. Com fillMaxWidth sem peso, o primeiro ocupava
+                // a largura toda e os outros ficavam com largura zero (texto quebrando letra a letra).
                 // O traço de cobre fica fora do recorte do item, colado à linha superior da barra.
-                Box(Modifier.widthIn(min = 84.dp), contentAlignment = Alignment.TopCenter) {
+                Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
                     Box(
                         Modifier.padding(top = 4.dp, bottom = 4.dp).fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(12.dp))
                             .selectable(selected = item.selected, role = Role.Tab, onClick = item.onClick),

@@ -1,5 +1,12 @@
 # Histórico de versões — Cobre Mobile
 
+## 0.49.0-rc.3 — correções da navegação e da barra de progresso
+
+- A navegação inferior volta a mostrar Início, Buscar e Ajustes lado a lado, com a altura certa.
+- A Onda viva foi trocada pela Linha: trilho fino com o trecho tocado em cobre, que engrossa e mostra um marcador ao arrastar. Quem usava a Onda viva passa para a Linha.
+- As duas barras andam suavemente com a música, a cada quadro, em vez de pular a cada aviso do player; na Onda do áudio a barra sob a agulha se enche aos poucos.
+- Pacote 55. Testes unitários e builds pelo GitHub Actions.
+
 ## 0.49.0-rc.2 — aparência do Cobre Desktop
 
 - O app inteiro passa a usar a aparência do Cobre Desktop: fontes Bricolage Grotesque e JetBrains Mono, tons carvão e grafite e destaque na paleta escolhida.

@@ -54,11 +54,23 @@ internal fun rmsDb(sumSquares: Double, count: Long, floorDb: Float = -40f): Floa
     return if (level.isNaN()) 0f else level.coerceIn(0f, 1f)
 }
 
-/** Deslocamento vertical da Onda viva em [x]: uma senoide que corre com [phase]. */
-internal fun wavyOffset(x: Float, phase: Float, wavelengthPx: Float, amplitudePx: Float): Float {
-    if (wavelengthPx <= 0f || amplitudePx == 0f) return 0f
-    return amplitudePx * kotlin.math.sin(2f * kotlin.math.PI.toFloat() * x / wavelengthPx - phase)
+/**
+ * O player só informa a posição a cada ~800 ms. Entre um aviso e outro a barra anda no relógio:
+ * [reportedMs] chegou há [elapsedMs]. Pausado, fica parada; nunca passa de [durationMs] (quando conhecida).
+ */
+internal fun extrapolatePosition(reportedMs: Long, elapsedMs: Long, playing: Boolean, durationMs: Long): Long {
+    val start = reportedMs.coerceAtLeast(0)
+    val moved = if (playing) start + elapsedMs.coerceAtLeast(0) else start
+    return if (durationMs > 0) moved.coerceAtMost(durationMs) else moved
 }
+
+/**
+ * Ponto de partida quando chega uma posição nova. Se ela está um pouco atrás do que já aparece
+ * (até [toleranceMs], diferença de relógio), a barra não volta; qualquer outro caso (pulo, troca de faixa,
+ * pausa) segue a posição informada.
+ */
+internal fun reanchorPosition(shownMs: Long, reportedMs: Long, playing: Boolean, toleranceMs: Long = 600): Long =
+    if (playing && reportedMs <= shownMs && shownMs - reportedMs <= toleranceMs) shownMs else reportedMs
 
 /** Só arquivos no aparelho são decodificados; faixas transmitidas do Desktop ficam com a onda reta. */
 internal fun isAnalyzableScheme(scheme: String?): Boolean = scheme == "content" || scheme == "file"

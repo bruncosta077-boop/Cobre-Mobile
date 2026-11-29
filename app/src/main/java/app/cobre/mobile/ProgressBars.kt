@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -25,10 +25,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -39,15 +37,13 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.isActive
-import kotlin.math.PI
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 
-// Barras de progresso do player: Onda viva (padrão) e Onda do áudio, à escolha do usuário.
+// Barras de progresso do player: Linha (padrão) e Onda do áudio, à escolha do usuário.
 
 private val SEEK_INSET = 6.dp
-private const val TWO_PI = (2 * PI).toFloat()
 
 /**
  * Toque para pular e arraste para escolher a posição. Durante o arraste chama [onPreview] com a posição
@@ -85,6 +81,24 @@ private fun Modifier.seekSemantics(value: Float, end: Float, onSeek: (Long) -> U
     setProgress { requested -> if (end <= 0f) false else { onSeek(requested.coerceIn(0f, end).toLong()); true } }
 }
 
+/**
+ * Posição que anda a cada quadro. O player só avisa a posição a cada ~800 ms; sem isto a barra
+ * ficava parada e depois pulava. Recomeça ao trocar de faixa ([key]).
+ */
+@Composable private fun rememberSmoothPosition(key: Any?, positionMs: Long, durationMs: Long, playing: Boolean): Long {
+    var shown by remember(key) { mutableLongStateOf(positionMs) }
+    LaunchedEffect(key, positionMs, playing, durationMs) {
+        val start = reanchorPosition(shown, positionMs, playing)
+        shown = extrapolatePosition(start, 0, playing, durationMs)
+        if (!playing) return@LaunchedEffect
+        val t0 = withFrameNanos { it }
+        while (isActive) {
+            withFrameNanos { now -> shown = extrapolatePosition(start, (now - t0) / 1_000_000, true, durationMs) }
+        }
+    }
+    return shown
+}
+
 /** Escolhe a barra conforme a preferência. [compact] é a versão menor da tela da letra. */
 @Composable internal fun ProgressBar(
     style: ProgressStyle,
@@ -99,20 +113,20 @@ private fun Modifier.seekSemantics(value: Float, end: Float, onSeek: (Long) -> U
     onSeek: (Long) -> Unit,
 ) {
     val height = if (compact) 26.dp else 34.dp
+    val smooth = rememberSmoothPosition(track?.uri, positionMs, durationMs, playing)
     when (style) {
-        ProgressStyle.Live -> LiveWaveSeekBar(positionMs, durationMs, playing, accent, height, modifier, onScrub, onSeek)
-        ProgressStyle.Audio -> WaveSeekBar(track, positionMs, durationMs, accent, if (compact) 48 else 52, height, modifier, onScrub, onSeek)
+        ProgressStyle.Line -> LineSeekBar(smooth, durationMs, accent, height, modifier, onScrub, onSeek)
+        ProgressStyle.Audio -> WaveSeekBar(track, smooth, durationMs, accent, if (compact) 48 else 52, height, modifier, onScrub, onSeek)
     }
 }
 
 /**
- * Onda viva: a parte tocada é uma senoide que corre (um comprimento de onda por segundo) enquanto toca
- * e se achata ao pausar ou arrastar; depois do marcador, o trilho é reto. Aparece na hora.
+ * Linha: trilho fino com o trecho tocado em cobre, sem marcador. Ao arrastar, a linha engrossa
+ * e aparece um marcador creme no ponto escolhido.
  */
-@Composable internal fun LiveWaveSeekBar(
+@Composable internal fun LineSeekBar(
     positionMs: Long,
     durationMs: Long,
-    playing: Boolean,
     accent: Color,
     height: Dp = 34.dp,
     modifier: Modifier = Modifier,
@@ -126,21 +140,10 @@ private fun Modifier.seekSemantics(value: Float, end: Float, onSeek: (Long) -> U
     val seek by rememberUpdatedState(onSeek)
     val scrub by rememberUpdatedState(onScrub)
     LaunchedEffect(end) { if (preview != null) { preview = null; scrub(null) } }
-    var phase by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(playing, animate) {
-        if (!playing || !animate) return@LaunchedEffect
-        var last = withFrameNanos { it }
-        while (isActive) {
-            withFrameNanos { now ->
-                phase = (phase + (now - last) / 1_000_000_000f * TWO_PI) % TWO_PI
-                last = now
-            }
-        }
-    }
-    val amplitude by animateFloatAsState(
-        if (playing && preview == null) 1f else 0f,
-        if (animate) tween(T_BASE, easing = WarmEasing) else snap(),
-        label = "amplitude",
+    val active by animateFloatAsState(
+        if (preview != null) 1f else 0f,
+        if (animate) tween(T_FAST, easing = WarmEasing) else snap(),
+        label = "arraste",
     )
     Canvas(
         modifier.fillMaxWidth().height(height)
@@ -153,36 +156,17 @@ private fun Modifier.seekSemantics(value: Float, end: Float, onSeek: (Long) -> U
         val cy = size.height / 2f
         val fraction = if (end > 0f) (value / end).coerceIn(0f, 1f) else 0f
         val px = x0 + (x1 - x0) * fraction
-        val stroke = 4.dp.toPx()
-        val gap = 6.dp.toPx()
-        val trackStart = min(x1, px + gap)
-        if (trackStart < x1) drawLine(CobreColors.Trilho, Offset(trackStart, cy), Offset(x1, cy), stroke, StrokeCap.Round)
-        val waveEnd = px - gap
-        if (waveEnd > x0) {
-            val wavelength = 40.dp.toPx()
-            val amp = 4.dp.toPx() * amplitude
-            val path = Path().apply {
-                moveTo(x0, cy + wavyOffset(0f, phase, wavelength, amp))
-                var x = x0
-                while (x < waveEnd) {
-                    x = min(waveEnd, x + 2f)
-                    lineTo(x, cy + wavyOffset(x - x0, phase, wavelength, amp))
-                }
-            }
-            drawPath(path, accent, style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
-        }
-        drawRoundRect(
-            CobreColors.Creme,
-            Offset(px - 2.5.dp.toPx(), cy - 12.dp.toPx()),
-            Size(5.dp.toPx(), 24.dp.toPx()),
-            CornerRadius(3.dp.toPx()),
-        )
+        val stroke = (4f + 2f * active).dp.toPx()
+        drawLine(CobreColors.Trilho, Offset(x0, cy), Offset(x1, cy), stroke, StrokeCap.Round)
+        if (px > x0) drawLine(accent, Offset(x0, cy), Offset(px, cy), stroke, StrokeCap.Round)
+        if (active > 0f) drawCircle(CobreColors.Creme, 7.dp.toPx() * active, Offset(px, cy))
     }
 }
 
 /**
  * Onda do áudio: energia real da faixa (RMS em dB). Enquanto lê o áudio mostra a linha mínima;
- * quando os picos chegam as barras crescem do centro, da esquerda para a direita. Uma agulha marca a posição.
+ * quando os picos chegam as barras crescem do centro, da esquerda para a direita. Uma agulha marca a posição,
+ * e a barra sob a agulha se enche aos poucos, sem pular de barra em barra.
  */
 @Composable internal fun WaveSeekBar(
     track: Track?,
@@ -224,6 +208,7 @@ private fun Modifier.seekSemantics(value: Float, end: Float, onSeek: (Long) -> U
         val usable = size.width - 2 * inset
         val barWidth = ((usable - gap * (bars - 1)) / bars).coerceAtLeast(1f)
         val progress = if (end > 0f) (value / end).coerceIn(0f, 1f) else 0f
+        val px = inset + usable * progress
         val played = Brush.verticalGradient(listOf(CobreColors.Brilho, accent), startY = 0f, endY = size.height)
         val radius = CornerRadius(min(barWidth / 2, 2.dp.toPx()))
         val growth = grow.value
@@ -232,11 +217,19 @@ private fun Modifier.seekSemantics(value: Float, end: Float, onSeek: (Long) -> U
             val eased = 1f - (1f - k).pow(3)
             val level = max(.12f, (shaped?.getOrNull(i) ?: 0f) * .92f * eased)
             val h = level * size.height
-            val topLeft = Offset(inset + i * (barWidth + gap), (size.height - h) / 2)
-            if (i.toFloat() / bars < progress) drawRoundRect(played, topLeft, Size(barWidth, h), radius)
-            else drawRoundRect(CobreColors.Trilho, topLeft, Size(barWidth, h), radius)
+            val left = inset + i * (barWidth + gap)
+            val right = left + barWidth
+            val topLeft = Offset(left, (size.height - h) / 2)
+            val barSize = Size(barWidth, h)
+            when {
+                right <= px -> drawRoundRect(played, topLeft, barSize, radius)
+                left >= px -> drawRoundRect(CobreColors.Trilho, topLeft, barSize, radius)
+                else -> {
+                    drawRoundRect(CobreColors.Trilho, topLeft, barSize, radius)
+                    clipRect(left = left, top = 0f, right = px, bottom = size.height) { drawRoundRect(played, topLeft, barSize, radius) }
+                }
+            }
         }
-        val px = inset + usable * progress
         drawRect(CobreColors.Creme, Offset(px - 1.dp.toPx(), 3.dp.toPx()), Size(2.dp.toPx(), size.height - 6.dp.toPx()))
         drawCircle(CobreColors.Creme, 3.dp.toPx(), Offset(px, 3.dp.toPx()))
     }

@@ -190,8 +190,8 @@ fun SettingsPage(settings:MobileSettings,folderUri:String?,desktopStatus:String,
                             CobreDivider()
                             Column(Modifier.padding(vertical=12.dp)){
                                 Text("Barra de progresso",color=CobreColors.Creme,fontWeight=FontWeight.Medium,fontSize=15.sp)
-                                Text("Onda viva acompanha a música na hora; a onda do áudio mostra a energia real da faixa.",color=CobreColors.Pedra,style=MaterialTheme.typography.bodySmall,modifier=Modifier.padding(top=2.dp))
-                                CobreSegmented(listOf("Onda viva","Onda do áudio"),settings.progressStyle.ordinal,Modifier.padding(top=10.dp)){settings.saveProgressStyle(ProgressStyle.entries[it])}
+                                Text("A linha é simples e discreta; a onda do áudio mostra a energia real da faixa.",color=CobreColors.Pedra,style=MaterialTheme.typography.bodySmall,modifier=Modifier.padding(top=2.dp))
+                                CobreSegmented(listOf("Linha","Onda do áudio"),settings.progressStyle.ordinal,Modifier.padding(top=10.dp)){settings.saveProgressStyle(ProgressStyle.entries[it])}
                             }
                         }
                     }

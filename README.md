@@ -2,7 +2,7 @@
   <img src="assets/branding/cobre-logo.png" alt="Logo do Cobre" width="150">
   <h1>Cobre Mobile</h1>
   <p>Player Android integrado ao ecossistema Cobre</p>
-  <p><strong>Versão atual: 0.49.0-rc.2 — aparência do Cobre Desktop</strong></p>
+  <p><strong>Versão atual: 0.49.0-rc.3 — aparência do Cobre Desktop</strong></p>
 </div>
 
 O código do Cobre é proprietário e está disponível publicamente para inspeção. Consulte o [aviso de licença](LICENSE); componentes de terceiros mantêm suas próprias licenças.
@@ -11,9 +11,9 @@ Desenvolvimento principal: Bruno C S Moraes · Contribuição ao projeto: [@dilu
 
 Aplicativo Android do ecossistema Cobre. Interface escura com a paleta, o símbolo e a organização visual do Cobre Desktop, adaptados para toque.
 
-## Versão publicada: 0.49.0-rc.2
+## Versão publicada: 0.49.0-rc.3
 
-O app ganhou a aparência do Cobre Desktop: tela inicial com álbuns quadrados, mini player flutuante, Configurações por categorias e barra de progresso à escolha (Onda viva ou Onda do áudio), além do player com modo vinil ou capa e letra em tela própria. [Baixe o APK da versão 0.49.0-rc.2](https://github.com/bruncosta077-boop/Cobre-Mobile/releases/tag/mobile-v0.49.0-rc.2).
+O app ganhou a aparência do Cobre Desktop: tela inicial com álbuns quadrados, mini player flutuante, Configurações por categorias e barra de progresso à escolha (Linha ou Onda do áudio, ambas acompanhando a música suavemente), além do player com modo vinil ou capa e letra em tela própria. [Baixe o APK da versão 0.49.0-rc.3](https://github.com/bruncosta077-boop/Cobre-Mobile/releases/tag/mobile-v0.49.0-rc.3).
 
 O Mobile configura os endereços Tailscale do Server e do Desktop no mesmo fluxo, na tela **Conexões → Conectar fora de casa pela VPN**. A lista de aparelhos também mostra a faixa atual enviada por uma TV conectada à conta Cobre ID. [Baixe o APK da versão 0.48.2-rc.1](https://github.com/bruncosta077-boop/Cobre-Mobile/releases/tag/mobile-v0.48.2-rc.1). Veja o [histórico completo](CHANGELOG.md).
 
