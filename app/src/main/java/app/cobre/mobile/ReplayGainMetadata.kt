@@ -1,3 +1,5 @@
+@file:androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
+
 package app.cobre.mobile
 
 import androidx.media3.common.Metadata
@@ -10,7 +12,6 @@ import androidx.media3.extractor.mp3.Mp3InfoReplayGain
 internal data class ReplayGainAdjustment(val gainDb: Float, val peak: Float?)
 
 /** Reads standard ReplayGain tags exposed by Media3; unsupported/missing tags leave volume unchanged. */
-@OptIn(UnstableApi::class)
 internal fun replayGainAdjustment(metadata: Metadata): ReplayGainAdjustment? {
     var trackGain: Float? = null
     var albumGain: Float? = null

@@ -97,6 +97,11 @@ class CobreIdRepository(context: Context) {
                 online = item.optBoolean("online"),
                 current = item.optBoolean("current"),
                 lastSeen = if (item.isNull("lastSeen")) 0L else item.optLong("lastSeen"),
+                nowPlaying = item.optJSONObject("meta")?.optJSONObject("nowPlaying")?.let { track ->
+                    if (!item.optBoolean("online") || track.optString("title").isBlank()) null
+                    else listOf(track.optString("title"), track.optString("artist")).filter(String::isNotBlank).joinToString(" · ") +
+                        if (track.optBoolean("playing")) " · Tocando" else " · Pausado"
+                },
             )
         }
     }
@@ -249,8 +254,20 @@ class CobreIdRepository(context: Context) {
         streamLatencyMs: Long? = null,
         streamBytesPerSecond: Long? = null,
         streamAgeMs: Long? = null,
+        title: String = "",
+        artist: String = "",
+        album: String = "",
+        playing: Boolean = false,
+        positionSeconds: Long = 0L,
+        durationSeconds: Long = 0L,
     ) = withContext(Dispatchers.IO) {
         val meta = JSONObject().put("platform", "Android").put("appVersion", BuildConfig.VERSION_NAME)
+        if (title.isNotBlank() && artist.isNotBlank()) {
+            meta.put("nowPlaying", JSONObject()
+                .put("title", title.take(160)).put("artist", artist.take(160)).put("album", album.take(160))
+                .put("playing", playing).put("positionSeconds", positionSeconds.coerceIn(0L, 86_400L))
+                .put("durationSeconds", durationSeconds.coerceIn(0L, 86_400L)))
+        }
         catalogResponseMs?.takeIf { it in 0..120_000 }?.let { meta.put("catalogResponseMs", it) }
         streamLatencyMs?.takeIf { it in 0..120_000 }?.let { meta.put("streamLatencyMs", it) }
         streamBytesPerSecond?.takeIf { it in 0..1_000_000_000 }?.let { meta.put("streamBytesPerSecond", it) }
@@ -417,6 +434,7 @@ data class CobreDevice(
     val online: Boolean,
     val current: Boolean,
     val lastSeen: Long,
+    val nowPlaying: String? = null,
 )
 
 class CobreIdException(message: String, val statusCode: Int? = null) : Exception(message)

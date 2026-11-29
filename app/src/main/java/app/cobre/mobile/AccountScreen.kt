@@ -386,7 +386,7 @@ fun AccountPage(
                                 Box(Modifier.size(8.dp).background(if (device.online) AccountGood else AccountMuted, CircleShape))
                                 Column(Modifier.weight(1f).padding(start = 10.dp)) {
                                     Text(device.name + if (device.current) " · Este celular" else "", color = AccountText, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(if (device.online) "Online" else "Offline", color = AccountMuted, style = MaterialTheme.typography.bodySmall)
+                                    Text(device.nowPlaying ?: if (device.online) "Online" else "Offline", color = if (device.nowPlaying != null) MaterialTheme.colorScheme.primary else AccountMuted, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                         }

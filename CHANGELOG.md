@@ -1,5 +1,11 @@
 # Histórico de versões — Cobre Mobile
 
+## 0.48.2-rc.1 — faixa atual dos aparelhos
+
+- A lista de aparelhos mostra a faixa que está tocando em celulares/TVs conectados à mesma conta, com indicação discreta de tocando ou pausado.
+- O Mobile compartilha título, artista, álbum e posição resumida pelo Cobre Server; nenhum caminho local ou dado de acesso é enviado.
+- Validação local: 27 testes unitários, lint e APK Direct Debug passaram.
+
 ## 0.48.1-rc.1 — parear Cobre TV pelo QR
 
 - O leitor em Conta Cobre reconhece o QR temporário exibido na TV, confere que ele aponta para o mesmo Cobre Server configurado no celular e autoriza o código de uso único pela conta conectada.

@@ -331,8 +331,12 @@ class MainActivity:ComponentActivity(){
             }
         }
     }
-    LaunchedEffect(account.signedIn,desktopCatalogResponseMs){if(account.signedIn&&desktopCatalogResponseMs!=null)runCatching{sendMeasuredPresence(accountRepo,context,desktopCatalogResponseMs)}}
-    LaunchedEffect(account.signedIn,desktopCatalogResponseMs){while(account.signedIn){delay(45_000);runCatching{sendMeasuredPresence(accountRepo,context,desktopCatalogResponseMs);accountRepo.loadDevices()}.onSuccess{account=account.copy(devices=it,message="Conexão ativa.",error=false)}.onFailure{account=account.copy(message=it.message?:"Conexão interrompida.",error=true)}}}
+    LaunchedEffect(account.signedIn,desktopCatalogResponseMs,playback.currentIndex,playback.playing){
+        val track=playback.queue.getOrNull(playback.currentIndex)
+        suspend fun beat(){sendMeasuredPresence(accountRepo,context,desktopCatalogResponseMs,track,playback.playing,playback.positionMs)}
+        if(account.signedIn)runCatching{beat()}
+        while(account.signedIn){delay(45_000);runCatching{beat();accountRepo.loadDevices()}.onSuccess{account=account.copy(devices=it,message="Conexão ativa.",error=false)}.onFailure{account=account.copy(message=it.message?:"Conexão interrompida.",error=true)}}
+    }
     LaunchedEffect(playback.playing,fullPlayer){while(playback.playing&&fullPlayer){delay(800);player.refreshPosition()}}
     LaunchedEffect(playback.currentIndex,playback.queue){val track=playback.queue.getOrNull(playback.currentIndex);if(track!=null)collections.recordPlayed(track)}
     Column(Modifier.fillMaxSize().background(Bg).statusBarsPadding()){
@@ -484,7 +488,7 @@ class MainActivity:ComponentActivity(){
     }
 }
 
-private suspend fun sendMeasuredPresence(repository:CobreIdRepository,context:android.content.Context,catalogResponseMs:Long?){
+private suspend fun sendMeasuredPresence(repository:CobreIdRepository,context:android.content.Context,catalogResponseMs:Long?,track:Track?=null,playing:Boolean=false,positionMs:Long=0L){
     val metrics=StreamMetrics.recent(context)
-    repository.sendPresence(catalogResponseMs,metrics?.latencyMs,metrics?.bytesPerSecond,metrics?.ageMs)
+    repository.sendPresence(catalogResponseMs,metrics?.latencyMs,metrics?.bytesPerSecond,metrics?.ageMs,track?.title.orEmpty(),track?.artist.orEmpty(),track?.album.orEmpty(),playing,positionMs.coerceAtLeast(0L)/1000L,track?.durationMs?.coerceAtLeast(0L)?.div(1000L)?:0L)
 }
