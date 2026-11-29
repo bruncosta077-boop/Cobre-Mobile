@@ -18,7 +18,7 @@ object MobileSettingsBackup{
         val audio=context.getSharedPreferences(PlaybackService.AUDIO_PREFS,Context.MODE_PRIVATE)
         val bands=JSONObject().apply{repeat(5){put("eqBand$it",audio.getInt("eq_band_$it",0))}}
         return JSONObject().put("format",FORMAT).put("schemaVersion",SCHEMA).put("createdAt",System.currentTimeMillis())
-            .put("appearance",JSONObject().put("accentPrimary",settings.accentPrimary).put("accentSecondary",settings.accentSecondary).put("vinylPlayer",settings.vinylPlayer).put("dynamicAlbumColors",settings.dynamicAlbumColors))
+            .put("appearance",JSONObject().put("accentPrimary",settings.accentPrimary).put("accentSecondary",settings.accentSecondary).put("vinylPlayer",settings.vinylPlayer).put("dynamicAlbumColors",settings.dynamicAlbumColors).put("progressStyle",settings.progressStyle.key))
             .put("audio",JSONObject().put("equalizerEnabled",audio.getBoolean("eq_enabled",false)).put("equalizerBands",bands)
                 .put("replayGainEnabled",audio.getBoolean("replaygain_enabled",false)).put("bassEnabled",audio.getBoolean("bass_enabled",false))
                 .put("bassStrength",audio.getInt("bass_strength",25)).put("spatialAudioEnabled",audio.getBoolean("virtualizer_enabled",false))
@@ -36,6 +36,7 @@ object MobileSettingsBackup{
         val primary=appearance.getInt("accentPrimary");val secondary=appearance.getInt("accentSecondary")
         require((primary to secondary) in allowedAccents){"A cor deste backup não é reconhecida pelo Cobre Mobile."}
         val vinyl=appearance.getBoolean("vinylPlayer");val dynamic=appearance.getBoolean("dynamicAlbumColors")
+        val progressStyle=ProgressStyle.fromKey(if(appearance.has("progressStyle"))appearance.optString("progressStyle") else null) // backups antigos não têm
         val audio=root.getJSONObject("audio");val bands=audio.getJSONObject("equalizerBands")
         val bandValues=(0..4).map{bands.getInt("eqBand$it").also{value->require(value in -12..12){"Ajuste de equalizador inválido no backup."}}}
         val bassStrength=audio.getInt("bassStrength").also{require(it in 0..100){"Ajuste de graves inválido no backup."}}
@@ -65,6 +66,7 @@ object MobileSettingsBackup{
         settings.setAccent(primary,secondary)
         settings.saveVinylPlayer(vinyl)
         settings.saveDynamicAlbumColors(dynamic)
+        settings.saveProgressStyle(progressStyle)
         var sessionReset=false
         if(connection!=null){
             sessionReset=account.restoreNonSecretSettings(normalizedServer,accountEmail)

@@ -90,6 +90,7 @@ private const val USER_SCROLL_PAUSE_MS = 4_000L
     onPrevious: () -> Unit,
     onToggle: () -> Unit,
     onNext: () -> Unit,
+    progressStyle: ProgressStyle,
     onClose: () -> Unit,
 ) {
     BackHandler(onBack = onClose)
@@ -184,7 +185,7 @@ private const val USER_SCROLL_PAUSE_MS = 4_000L
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
                 var scrubMs by remember { mutableStateOf<Long?>(null) }
-                WaveSeekBar(track, positionMs, durationMs, accent, bars = 48, height = 26.dp, onScrub = { scrubMs = it }, onSeek = onSeek)
+                ProgressBar(progressStyle, track, positionMs, durationMs, playing, accent, compact = true, onScrub = { scrubMs = it }, onSeek = onSeek)
                 val shownMs = scrubMs ?: positionMs
                 Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(time(shownMs), color = CobreColors.Pedra, fontFamily = CobreMono, fontSize = 11.sp)

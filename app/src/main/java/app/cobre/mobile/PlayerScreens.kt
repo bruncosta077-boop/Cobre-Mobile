@@ -170,7 +170,7 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
     }
 }
 
-@Composable internal fun PlayerPage(s:NowPlaying,player:PlayerController,desktopOrigin:String,hasDesktopGrant:Boolean,vinylEnabled:Boolean,dynamicAlbumColors:Boolean,artworkRepository:CoverArtworkRepository,grantToken:String?,onVinylToggle:(Boolean)->Unit,onClose:()->Unit,onQueue:()->Unit,onPlayOnDesktop:(Int)->Unit,onChangeCover:(Track)->Unit,collections:LibraryCollections,onAlbumInfo:(Album)->Unit){
+@Composable internal fun PlayerPage(s:NowPlaying,player:PlayerController,desktopOrigin:String,hasDesktopGrant:Boolean,vinylEnabled:Boolean,dynamicAlbumColors:Boolean,artworkRepository:CoverArtworkRepository,grantToken:String?,onVinylToggle:(Boolean)->Unit,onClose:()->Unit,onQueue:()->Unit,onPlayOnDesktop:(Int)->Unit,onChangeCover:(Track)->Unit,collections:LibraryCollections,onAlbumInfo:(Album)->Unit,progressStyle:ProgressStyle=ProgressStyle.Live,onProgressStyle:(ProgressStyle)->Unit={}){
     val context=LocalContext.current
     val audio=context.getSystemService(android.content.Context.AUDIO_SERVICE) as AudioManager
     val maxVolume=audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
@@ -241,7 +241,7 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
                         Icon(if(isFavorite)Icons.Default.Favorite else Icons.Default.FavoriteBorder,if(isFavorite)"Remover dos favoritos" else "Adicionar aos favoritos",tint=albumAccent,modifier=Modifier.size(22.dp))
                     }
                 }
-                WaveSeekBar(current,s.positionMs,s.durationMs,albumAccent,modifier=Modifier.padding(start=18.dp,end=18.dp,top=16.dp),onScrub={scrubMs=it},onSeek=player::seekTo)
+                ProgressBar(progressStyle,current,s.positionMs,s.durationMs,s.playing,albumAccent,modifier=Modifier.padding(start=18.dp,end=18.dp,top=16.dp),onScrub={scrubMs=it},onSeek=player::seekTo)
                 val shownMs=scrubMs?:s.positionMs
                 Row(Modifier.fillMaxWidth().padding(horizontal=24.dp),horizontalArrangement=Arrangement.SpaceBetween){
                     Text(time(shownMs),color=CobreColors.Pedra,fontFamily=CobreMono,fontSize=11.sp)
@@ -286,6 +286,7 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
                         }
                         currentAlbum?.let{item->DropdownMenuItem(text={Text("Créditos e encarte")},leadingIcon={Icon(Icons.Default.Info,null)},onClick={moreActionsExpanded=false;onAlbumInfo(item)})}
                         DropdownMenuItem(text={Text(if(showSpectrum)"Ocultar espectro de áudio" else "Mostrar espectro de áudio")},leadingIcon={Icon(Icons.Default.Equalizer,null)},onClick={moreActionsExpanded=false;showSpectrum=!showSpectrum})
+                        DropdownMenuItem(text={Text(if(progressStyle==ProgressStyle.Live)"Barra: onda do áudio" else "Barra: onda viva")},leadingIcon={Icon(Icons.Default.GraphicEq,null)},onClick={moreActionsExpanded=false;onProgressStyle(if(progressStyle==ProgressStyle.Live)ProgressStyle.Audio else ProgressStyle.Live)})
                         if(current?.uri?.scheme=="content")DropdownMenuItem(text={Text("Compartilhar arquivo de áudio")},leadingIcon={Icon(Icons.Default.Share,null)},onClick={
                             moreActionsExpanded=false
                             runCatching{Intent(Intent.ACTION_SEND).apply{type="audio/*";putExtra(Intent.EXTRA_STREAM,current.uri);addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)}.let{context.startActivity(Intent.createChooser(it,"Compartilhar faixa"))}}
@@ -295,7 +296,7 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
                 }
             }
         }
-        if(showLyrics)LyricsScreen(current,lyrics,lyricsLoading,s.positionMs,s.durationMs,s.playing,albumAccent,player::seekTo,player::previous,player::toggle,player::next,{showLyrics=false})
+        if(showLyrics)LyricsScreen(current,lyrics,lyricsLoading,s.positionMs,s.durationMs,s.playing,albumAccent,player::seekTo,player::previous,player::toggle,player::next,progressStyle,{showLyrics=false})
     }
     if(confirmDesktopPlayback&&desktopTrackId!=null)AlertDialog(
         onDismissRequest={confirmDesktopPlayback=false},
