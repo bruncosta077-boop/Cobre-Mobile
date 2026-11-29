@@ -1,5 +1,14 @@
 # Histórico de versões — Cobre Mobile
 
+## 0.49.0-rc.2 — aparência do Cobre Desktop
+
+- O app inteiro passa a usar a aparência do Cobre Desktop: fontes Bricolage Grotesque e JetBrains Mono, tons carvão e grafite e destaque na paleta escolhida.
+- Tela inicial redesenhada: marca do Cobre, título grande, fontes da biblioteca em pílulas com contagem, abas sublinhadas em cobre, álbuns quadrados com moldura de cobre no que está tocando e faixa atual em pátina com as barras animadas.
+- Mini player flutuante com capa redonda e play em disco de cobre; navegação inferior com traço de cobre no item ativo, acima da barra de navegação do Android.
+- Configurações organizadas por categorias, como as Preferências do Desktop: Biblioteca, Aparência, Som, Conexões, Backup e Aplicativo, com todas as opções de antes.
+- Barra de progresso à escolha em Aparência ou no menu Mais do player: Onda viva (padrão), que ondula enquanto toca, ou Onda do áudio, que agora mede a energia real da faixa e cresce suavemente quando termina de ler o áudio. A escolha entra no backup.
+- Pacote 54. Testes unitários e builds pelo GitHub Actions; validação em aparelho pela atualização.
+
 ## 0.49.0-rc.1 — player com a cara do Cobre
 
 - Novo player em tela cheia inspirado em toca-discos, com a paleta, as fontes (Bricolage Grotesque e JetBrains Mono) e o botão de cobre do Cobre Desktop.
