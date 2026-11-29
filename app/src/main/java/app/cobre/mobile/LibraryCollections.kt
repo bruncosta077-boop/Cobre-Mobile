@@ -9,6 +9,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -16,13 +20,18 @@ import kotlinx.coroutines.withContext
 data class SavedPlaylist(val name: String, val tracks: List<Track>)
 
 /** Coleções locais guardadas em SQLite, sem depender da conta ou do servidor. */
-class LibraryCollections(context: Context) {
+class LibraryCollections private constructor(context: Context) {
     private val database = CollectionsDatabase(context.applicationContext)
     private val initialization = Mutex()
     private val mutations = Mutex()
     private var initialized = false
-    var favorites by mutableStateOf(emptyList<Track>())
-        private set
+    private var favoritesState by mutableStateOf(emptyList<Track>())
+    private val favoritesVersionFlow = MutableStateFlow(0)
+    /** Muda a cada alteração dos favoritos; o serviço de mídia observa para atualizar o botão da notificação. */
+    val favoritesVersion: StateFlow<Int> = favoritesVersionFlow.asStateFlow()
+    var favorites: List<Track>
+        get() = favoritesState
+        private set(value) { favoritesState = value; favoritesVersionFlow.update { it + 1 } }
     var history by mutableStateOf(emptyList<Track>())
         private set
     var playlists by mutableStateOf(emptyList<SavedPlaylist>())
@@ -109,7 +118,20 @@ class LibraryCollections(context: Context) {
         return "${norm(album.artist)}|${norm(album.title)}"
     }
 
-    fun isFavorite(track: Track) = favorites.any { safeStoredTrackUri(it.uri) == safeStoredTrackUri(track.uri) }
+    fun isFavorite(track: Track) = isFavoriteUri(track.uri)
+
+    fun isFavoriteUri(uri: Uri): Boolean {
+        val stored = safeStoredTrackUri(uri)
+        return favorites.any { safeStoredTrackUri(it.uri) == stored }
+    }
+
+    companion object {
+        @Volatile private var instance: LibraryCollections? = null
+
+        /** Instância única do processo, compartilhada entre a interface e o PlaybackService. */
+        fun get(context: Context): LibraryCollections =
+            instance ?: synchronized(this) { instance ?: LibraryCollections(context.applicationContext).also { instance = it } }
+    }
 
     suspend fun toggleFavorite(track: Track) {
         ensureLoaded()

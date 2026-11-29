@@ -99,7 +99,7 @@ class MainActivity:ComponentActivity(){
 }
 
 @Composable private fun App(player:PlayerController,settings:MobileSettings){
-     val context=LocalContext.current; val library=remember{LocalLibrary(context)}; val collections=remember{LibraryCollections(context)}; val offlineStore=remember{OfflineTrackStore(context)}; val accountRepo=remember{CobreIdRepository(context)};val coverArtwork=remember{CoverArtworkRepository(context)}
+     val context=LocalContext.current; val library=remember{LocalLibrary(context)}; val collections=remember{LibraryCollections.get(context)}; val offlineStore=remember{OfflineTrackStore(context)}; val accountRepo=remember{CobreIdRepository(context)};val coverArtwork=remember{CoverArtworkRepository(context)}
     val permission=if(Build.VERSION.SDK_INT>=33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
     var granted by remember{mutableStateOf(ContextCompat.checkSelfPermission(context,permission)==PackageManager.PERMISSION_GRANTED)}
     val askAudio=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){granted=it}
