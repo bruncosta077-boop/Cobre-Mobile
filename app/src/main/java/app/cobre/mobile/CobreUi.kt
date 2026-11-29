@@ -17,6 +17,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -90,10 +93,10 @@ import androidx.compose.ui.unit.sp
 @Composable internal fun CobrePill(label: String, count: Int?, selected: Boolean, icon: ImageVector? = null, onClick: () -> Unit) {
     val shape = RoundedCornerShape(99.dp)
     Row(
-        Modifier.heightIn(min = 36.dp).clip(shape)
+        Modifier.minimumInteractiveComponentSize().heightIn(min = 36.dp).clip(shape)
             .background(if (selected) CobreColors.Creme.copy(alpha = .07f) else Color.Transparent)
             .border(1.dp, if (selected) CobreColors.Trilho else CobreColors.Linha, shape)
-            .clickable(role = Role.Tab, onClick = onClick)
+            .selectable(selected = selected, role = Role.Tab, onClick = onClick)
             .padding(horizontal = 13.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -126,7 +129,7 @@ import androidx.compose.ui.unit.sp
             items.forEachIndexed { index, item ->
                 val on = index == selected
                 Column(
-                    Modifier.padding(end = 20.dp).width(IntrinsicSize.Max).heightIn(min = 44.dp).clickable(role = Role.Tab) { onSelect(index) },
+                    Modifier.padding(end = 20.dp).width(IntrinsicSize.Max).heightIn(min = 48.dp).selectable(selected = on, role = Role.Tab) { onSelect(index) },
                     verticalArrangement = Arrangement.Bottom,
                 ) {
                     Text(item, color = if (on) CobreColors.Creme else CobreColors.Pedra, fontSize = 14.5.sp,
@@ -201,10 +204,10 @@ import androidx.compose.ui.unit.sp
         options.forEachIndexed { index, option ->
             val on = index == selected
             Box(
-                Modifier.weight(1f).heightIn(min = 40.dp).clip(shape)
+                Modifier.weight(1f).heightIn(min = 48.dp).clip(shape)
                     .background(if (on) CobreColors.Elevado else Color.Transparent)
                     .then(if (on) Modifier.border(1.dp, CobreColors.Trilho, shape) else Modifier)
-                    .clickable(role = Role.RadioButton) { onSelect(index) },
+                    .selectable(selected = on, role = Role.RadioButton) { onSelect(index) },
                 contentAlignment = Alignment.Center,
             ) {
                 Text(option, color = if (on) CobreColors.Creme else CobreColors.Pedra, fontSize = 13.sp,
@@ -272,22 +275,26 @@ internal data class CobreNavItem(val label: String, val icon: ImageVector, val s
 /** Navegação inferior: item ativo em creme, ícone no destaque e um traço de cobre no topo. */
 @Composable internal fun CobreBottomBar(items: List<CobreNavItem>) {
     val accent = MaterialTheme.colorScheme.primary
-    Column(Modifier.fillMaxWidth().background(CobreColors.Carvao)) {
+    // navigationBarsPadding: com edge-to-edge (Android 15+) a barra do sistema ficaria por cima dos itens.
+    Column(Modifier.fillMaxWidth().background(CobreColors.Carvao).navigationBarsPadding()) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(CobreColors.Linha))
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceAround) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceAround) {
             items.forEach { item ->
-                Box(
-                    Modifier.widthIn(min = 84.dp).heightIn(min = 56.dp).clip(RoundedCornerShape(12.dp))
-                        .clickable(role = Role.Tab, onClick = item.onClick),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (item.selected) Box(Modifier.align(Alignment.TopCenter).offset(y = (-4).dp).width(24.dp).height(3.dp)
-                        .background(accent, RoundedCornerShape(bottomStart = 3.dp, bottomEnd = 3.dp)))
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(item.icon, item.label, tint = if (item.selected) accent else CobreColors.Pedra, modifier = Modifier.size(22.dp))
+                // O traço de cobre fica fora do recorte do item, colado à linha superior da barra.
+                Box(Modifier.widthIn(min = 84.dp), contentAlignment = Alignment.TopCenter) {
+                    Box(
+                        Modifier.padding(top = 4.dp, bottom = 4.dp).fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(12.dp))
+                            .selectable(selected = item.selected, role = Role.Tab, onClick = item.onClick),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(item.icon, null, tint = if (item.selected) accent else CobreColors.Pedra, modifier = Modifier.size(22.dp))
                         Text(item.label, color = if (item.selected) CobreColors.Creme else CobreColors.Pedra, fontSize = 11.5.sp,
                             fontWeight = if (item.selected) FontWeight.SemiBold else FontWeight.Medium, modifier = Modifier.padding(top = 3.dp))
+                        }
                     }
+                    if (item.selected) Box(Modifier.width(24.dp).height(3.dp)
+                        .background(accent, RoundedCornerShape(bottomStart = 3.dp, bottomEnd = 3.dp)))
                 }
             }
         }

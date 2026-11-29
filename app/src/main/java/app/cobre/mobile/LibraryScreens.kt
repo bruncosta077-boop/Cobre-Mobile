@@ -186,7 +186,7 @@ internal fun selectLibrarySource(tracks:List<Track>,source:LibrarySource):List<T
             Row(Modifier.fillMaxWidth().heightIn(min=60.dp).clip(RoundedCornerShape(10.dp)).background(if(isCurrent)CobreColors.Patina.copy(alpha=.09f)else Color.Transparent),verticalAlignment=Alignment.CenterVertically){
                 Box(Modifier.width(34.dp),contentAlignment=Alignment.Center){
                     if(isCurrent)NowPlayingBars(CobreColors.Patina)
-                    else Text(if(t.trackNumber>0)t.trackNumber.toString() else (index+1).toString(),color=CobreColors.Apagado,style=MaterialTheme.typography.labelSmall,fontSize=11.sp)
+                    else Text((index+1).toString(),color=CobreColors.Apagado,style=MaterialTheme.typography.labelSmall,fontSize=11.sp)
                 }
                 Column(Modifier.weight(1f).clickable{onPlay(index)}.padding(horizontal=10.dp,vertical=10.dp)){
                     Text(t.title,color=if(isCurrent)CobreColors.Patina else CobreColors.Creme,fontWeight=if(isCurrent)FontWeight.SemiBold else FontWeight.Medium,maxLines=1,overflow=TextOverflow.Ellipsis)
