@@ -75,6 +75,15 @@ import kotlinx.coroutines.isActive
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.unit.em
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -98,6 +107,7 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
     }
 }
 
+/** Slider fino do volume: trilho de 3 dp, parte cheia no destaque e botão de 10 dp. */
 @Composable private fun MinimalPlayerSlider(
     value:Float,
     valueRange:ClosedFloatingPointRange<Float>,
@@ -115,21 +125,12 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
                 setProgress { requested->change(requested.coerceIn(valueRange.start,valueRange.endInclusive));true }
             }
             .pointerInput(valueRange.start,valueRange.endInclusive){
-                fun at(x:Float):Float{
-                    val inset=6.dp.toPx()
-                    val usable=(size.width-2*inset).coerceAtLeast(1f)
-                    val fraction=((x-inset)/usable).coerceIn(0f,1f)
-                    return valueRange.start+(valueRange.endInclusive-valueRange.start)*fraction
-                }
-                detectTapGestures(onTap={change(at(it.x));finished?.invoke()})
+                val inset=6.dp.toPx()
+                detectTapGestures(onTap={change(positionAt(it.x,size.width.toFloat(),inset,valueRange.start,valueRange.endInclusive));finished?.invoke()})
             }
             .pointerInput(valueRange.start,valueRange.endInclusive){
-                fun at(x:Float):Float{
-                    val inset=6.dp.toPx()
-                    val usable=(size.width-2*inset).coerceAtLeast(1f)
-                    val fraction=((x-inset)/usable).coerceIn(0f,1f)
-                    return valueRange.start+(valueRange.endInclusive-valueRange.start)*fraction
-                }
+                val inset=6.dp.toPx()
+                fun at(x:Float)=positionAt(x,size.width.toFloat(),inset,valueRange.start,valueRange.endInclusive)
                 detectHorizontalDragGestures(
                     onDragStart={change(at(it.x))},
                     onDragEnd={finished?.invoke()},
@@ -144,9 +145,28 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
         val y=size.height/2
         val fraction=((value-valueRange.start)/(valueRange.endInclusive-valueRange.start).coerceAtLeast(.0001f)).coerceIn(0f,1f)
         val current=start+(end-start)*fraction
-        drawLine(Line.copy(alpha=.8f),Offset(start,y),Offset(end,y),strokeWidth=3.dp.toPx(),cap=StrokeCap.Round)
+        drawLine(CobreColors.Trilho,Offset(start,y),Offset(end,y),strokeWidth=3.dp.toPx(),cap=StrokeCap.Round)
         if(current>start)drawLine(color,Offset(start,y),Offset(current,y),strokeWidth=3.dp.toPx(),cap=StrokeCap.Round)
-        drawCircle(color,radius=3.5.dp.toPx(),center=Offset(current,y))
+        drawCircle(CobreColors.Brilho,radius=5.dp.toPx(),center=Offset(current,y))
+    }
+}
+
+/** Item da barra inferior do player: ícone de 20 dp e rótulo mono em caixa alta. */
+@Composable private fun PlayerTrayItem(icon:ImageVector,label:String,description:String,active:Boolean,accent:Color,onClick:()->Unit){
+    Column(
+        Modifier.widthIn(min=56.dp).heightIn(min=48.dp).clip(RoundedCornerShape(12.dp)).clickable(onClickLabel=description,onClick=onClick).padding(horizontal=6.dp,vertical=4.dp),
+        horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center,
+    ){
+        Icon(icon,null,tint=if(active)accent else CobreColors.Pedra,modifier=Modifier.size(20.dp))
+        Text(label.uppercase(),color=if(active)CobreColors.Creme else CobreColors.Pedra,fontFamily=CobreMono,fontWeight=FontWeight.Medium,fontSize=10.sp,letterSpacing=.06.em,modifier=Modifier.padding(top=4.dp))
+    }
+}
+
+/** Aleatório/repetir: ativo fica no destaque com um ponto embaixo, como no Desktop. */
+@Composable private fun ModeToggle(icon:ImageVector,description:String,active:Boolean,accent:Color,onClick:()->Unit){
+    Box(Modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel=description,onClick=onClick),contentAlignment=Alignment.Center){
+        Icon(icon,description,tint=if(active)accent else CobreColors.Pedra,modifier=Modifier.size(20.dp))
+        if(active)Box(Modifier.align(Alignment.BottomCenter).padding(bottom=7.dp).size(4.dp).clip(CircleShape).background(accent))
     }
 }
 
@@ -155,7 +175,6 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
     val audio=context.getSystemService(android.content.Context.AUDIO_SERVICE) as AudioManager
     val maxVolume=audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
     var volume by remember{mutableFloatStateOf(audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat()/maxVolume)}
-    var scrubbing by remember{mutableStateOf(false)};var preview by remember{mutableFloatStateOf(0f)}
     val current=s.queue.getOrNull(s.currentIndex)
     val currentAlbum=current?.let{Album(it.albumArtist.ifBlank{it.artist},it.album,it.year,listOf(it))}
     var moreActionsExpanded by remember(current?.uri){mutableStateOf(false)}
@@ -169,6 +188,7 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
     val albumAccent by produceState(defaultAccent,current?.uri,dynamicAlbumColors,remoteCover,grantToken,artworkRevision){
         value=if(dynamicAlbumColors&&current!=null) artworkRepository.dominantColor(current,remoteCover,grantToken)?.let(::Color)?:defaultAccent else defaultAccent
     }
+    val ink=Color(onAccentInk(albumAccent.toArgb()))
     var showLyrics by remember(current?.uri){mutableStateOf(false)};var lyricsRequested by remember(current?.uri){mutableStateOf(false)};var lyricsLoading by remember(current?.uri){mutableStateOf(false)};var lyrics by remember(current?.uri){mutableStateOf<TrackLyrics?>(null)}
     val lyricsRepo=remember{LyricsRepository(context)};val lyricScope=rememberCoroutineScope()
     fun requestLyrics(){
@@ -180,85 +200,98 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
     val desktopTrackId=current?.let{desktopRepository.desktopTrackIdForRemotePlayback(it,desktopOrigin)}
     var confirmDesktopPlayback by remember(current?.uri){mutableStateOf(false)}
     val source=if(current?.uri?.path?.startsWith("/v1/tracks/")==true||current?.uri?.path?.startsWith("/stream/")==true)"COMPUTADOR · REDE LOCAL" else "BIBLIOTECA DO CELULAR"
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(if(dynamicAlbumColors)albumAccent.copy(alpha=.24f)else Color(0xFF35261E),Bg.copy(alpha=.98f),Bg))).navigationBarsPadding()){
+    val glowCenter=if(dynamicAlbumColors)albumAccent.copy(alpha=.24f).compositeOver(CobreColors.Carvao) else Color(0xFF3A1D0E)
+    val playPress=remember{MutableInteractionSource()}
+    val pressed by playPress.collectIsPressedAsState()
+    val playScale by animateFloatAsState(if(pressed).96f else 1f,tween(T_FAST),label="play")
+    val isFavorite=current?.let(collections::isFavorite)==true
+    Box(Modifier.fillMaxSize().drawBehind{
+        drawRect(CobreColors.Carvao)
+        drawRect(Brush.radialGradient(0f to glowCenter,.55f to Color(0xFF1A1512),1f to CobreColors.Carvao,center=Offset(size.width*.5f,size.height*.3f),radius=size.width*.9f))
+    }.navigationBarsPadding()){
         Column(Modifier.fillMaxSize()){
-            Row(Modifier.fillMaxWidth().height(58.dp).padding(horizontal=14.dp),verticalAlignment=Alignment.CenterVertically){
-                IconButton(onClick=onClose){Icon(Icons.Default.KeyboardArrowDown,"Minimizar player",tint=Tx)}
-                Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally){Text("TOCANDO AGORA",color=Tx,letterSpacing=1.8.sp,style=MaterialTheme.typography.labelMedium);Text(source,color=Mu,letterSpacing=1.sp,style=MaterialTheme.typography.labelSmall)}
-                IconButton(onClick=onQueue){Icon(Icons.Default.QueueMusic,"Abrir fila",tint=MaterialTheme.colorScheme.primary)}
-            }
-            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=26.dp),horizontalAlignment=Alignment.CenterHorizontally){
-                Spacer(Modifier.height(12.dp))
-                Box(Modifier.fillMaxWidth(.78f).aspectRatio(1f).clip(RoundedCornerShape(18.dp)).background(CardBg),contentAlignment=Alignment.Center){
-                    if(vinylEnabled)VinylRecord(current,s.playing,albumAccent,Modifier.fillMaxSize())else Cover(current,Modifier.fillMaxSize())
+            Row(Modifier.fillMaxWidth().height(58.dp).padding(horizontal=10.dp),verticalAlignment=Alignment.CenterVertically){
+                IconButton(onClick=onClose){Icon(Icons.Default.KeyboardArrowDown,"Minimizar player",tint=CobreColors.Creme)}
+                Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally){
+                    Text("TOCANDO AGORA",color=CobreColors.Brilho,fontFamily=CobreMono,fontWeight=FontWeight.Medium,fontSize=10.sp,letterSpacing=.16.em)
+                    Text(source,color=CobreColors.Pedra,fontFamily=CobreMono,fontWeight=FontWeight.Medium,fontSize=10.sp,letterSpacing=.06.em,modifier=Modifier.padding(top=2.dp))
                 }
-                Spacer(Modifier.height(18.dp))
-                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                IconButton(onClick=onQueue){Icon(Icons.Default.QueueMusic,"Abrir fila",tint=albumAccent)}
+            }
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),horizontalAlignment=Alignment.CenterHorizontally){
+                Spacer(Modifier.height(14.dp))
+                ArtStage(current,s.playing,vinylEnabled,albumAccent,Modifier.fillMaxWidth(.84f).widthIn(max=300.dp))
+                Row(Modifier.fillMaxWidth().padding(start=26.dp,end=16.dp,top=22.dp),verticalAlignment=Alignment.Bottom){
                     Column(Modifier.weight(1f)){
-                        Text(s.title,color=Tx,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
-                        Text(s.artist,color=Mu,style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
-                        Text(buildString{append(current?.album?:"Álbum desconhecido");if((current?.year?:0)>0)append(" · ${current?.year}");if((current?.trackNumber?:0)>0)append(" · Faixa ${current?.trackNumber}")},color=Mu.copy(alpha=.8f),style=MaterialTheme.typography.bodySmall,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.padding(top=3.dp))
-                        if(s.formatLabel.isNotBlank()) Text(s.formatLabel,color=albumAccent,style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.padding(top=6.dp))
-                    }
-                    if(hasDesktopGrant&&desktopTrackId!=null)IconButton(onClick={confirmDesktopPlayback=true}){
-                        Icon(Icons.Default.Cast,"Tocar no computador",tint=albumAccent,modifier=Modifier.size(21.dp))
-                    }
-                    Box{
-                        IconButton(onClick={moreActionsExpanded=true}){Icon(Icons.Default.MoreVert,"Mais ações da faixa",tint=Mu)}
-                        DropdownMenu(expanded=moreActionsExpanded,onDismissRequest={moreActionsExpanded=false}){
-                            current?.let{track->
-                                DropdownMenuItem(text={Text(if(collections.isFavorite(track))"Remover dos favoritos" else "Adicionar aos favoritos")},leadingIcon={Icon(if(collections.isFavorite(track))Icons.Default.Favorite else Icons.Default.FavoriteBorder,null)},onClick={moreActionsExpanded=false;lyricScope.launch{collections.toggleFavorite(track)}})
-                                DropdownMenuItem(text={Text("Adicionar à playlist")},leadingIcon={Icon(Icons.Default.PlaylistAdd,null)},onClick={moreActionsExpanded=false;showPlaylistDialog=true})
-                                DropdownMenuItem(text={Text("Buscar ou trocar capa")},leadingIcon={Icon(Icons.Default.Edit,null)},onClick={moreActionsExpanded=false;onChangeCover(track)})
+                        Text(s.title.ifBlank{"Reproduzindo"},color=CobreColors.Creme,fontFamily=CobreDisplay,fontWeight=FontWeight.ExtraBold,fontSize=23.sp,lineHeight=1.08.em,letterSpacing=(-0.03).em,maxLines=1,overflow=TextOverflow.Ellipsis)
+                        Text(buildString{append(s.artist.ifBlank{"Artista desconhecido"});current?.album?.takeIf{it.isNotBlank()}?.let{append(" · ").append(it)};if((current?.year?:0)>0)append(" · ${current?.year}")},color=CobreColors.Pedra,fontSize=15.sp,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.padding(top=3.dp))
+                        if(s.formatLabel.isNotBlank()){
+                            val codec=s.formatLabel.substringBefore(" · ")
+                            val details=s.formatLabel.substringAfter(" · ","")
+                            Row(Modifier.padding(top=8.dp),verticalAlignment=Alignment.CenterVertically){
+                                Text(codec,color=CobreColors.Creme,fontFamily=CobreMono,fontWeight=FontWeight.Medium,fontSize=10.sp,modifier=Modifier.border(1.dp,CobreColors.Trilho,RoundedCornerShape(5.dp)).padding(horizontal=6.dp,vertical=2.dp))
+                                if(details.isNotBlank())Text(details,color=CobreColors.Pedra,fontFamily=CobreMono,fontWeight=FontWeight.Medium,fontSize=10.5.sp,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.padding(start=8.dp))
                             }
-                            currentAlbum?.let{item->DropdownMenuItem(text={Text("Créditos e encarte")},leadingIcon={Icon(Icons.Default.Info,null)},onClick={moreActionsExpanded=false;onAlbumInfo(item)})}
-                            DropdownMenuItem(text={Text(if(vinylEnabled)"Mostrar capa do álbum" else "Ativar visual de vinil")},leadingIcon={Icon(Icons.Default.Album,null)},onClick={moreActionsExpanded=false;onVinylToggle(!vinylEnabled)})
-                            DropdownMenuItem(text={Text(if(showSpectrum)"Ocultar espectro de áudio" else "Mostrar espectro de áudio")},leadingIcon={Icon(Icons.Default.Equalizer,null)},onClick={moreActionsExpanded=false;showSpectrum=!showSpectrum})
-                            if(current?.uri?.scheme=="content")DropdownMenuItem(text={Text("Compartilhar arquivo de áudio")},leadingIcon={Icon(Icons.Default.Share,null)},onClick={
-                                moreActionsExpanded=false
-                                runCatching{Intent(Intent.ACTION_SEND).apply{type="audio/*";putExtra(Intent.EXTRA_STREAM,current.uri);addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)}.let{context.startActivity(Intent.createChooser(it,"Compartilhar faixa"))}}
-                                    .onFailure{Toast.makeText(context,"Não foi possível compartilhar este arquivo.",Toast.LENGTH_SHORT).show()}
-                            })
                         }
                     }
-                }
-                Spacer(Modifier.height(14.dp))
-                val p=if(scrubbing)preview else s.positionMs.toFloat()
-                MinimalPlayerSlider(value=p.coerceIn(0f,s.durationMs.coerceAtLeast(1).toFloat()),valueRange=0f..s.durationMs.coerceAtLeast(1).toFloat(),color=albumAccent,modifier=Modifier.fillMaxWidth(),onValueChange={preview=it;scrubbing=true},onValueChangeFinished={player.seekTo(preview.toLong());scrubbing=false})
-                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(time(p.toLong()),color=Mu,style=MaterialTheme.typography.labelSmall);Text("-${time((s.durationMs-p.toLong()).coerceAtLeast(0))}",color=Mu,style=MaterialTheme.typography.labelSmall)}
-                Spacer(Modifier.height(12.dp))
-                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.Center,verticalAlignment=Alignment.CenterVertically){
-                    IconButton(onClick=player::previous,modifier=Modifier.size(52.dp)){Icon(Icons.Default.SkipPrevious,"Anterior",tint=Tx,modifier=Modifier.size(31.dp))}
-                    Spacer(Modifier.width(22.dp))
-                    Box(Modifier.size(66.dp).clip(CircleShape).background(albumAccent).clickable{player.toggle()},contentAlignment=Alignment.Center){Icon(if(s.playing)Icons.Default.Pause else Icons.Default.PlayArrow,"Reproduzir ou pausar",tint=Color.White,modifier=Modifier.size(34.dp))}
-                    Spacer(Modifier.width(22.dp))
-                    IconButton(onClick=player::next,modifier=Modifier.size(52.dp)){Icon(Icons.Default.SkipNext,"Próxima",tint=Tx,modifier=Modifier.size(31.dp))}
-                }
-                Row(Modifier.fillMaxWidth().padding(top=2.dp),horizontalArrangement=Arrangement.Center,verticalAlignment=Alignment.CenterVertically){
-                    IconButton(onClick=player::toggleShuffle,modifier=Modifier.size(42.dp)) {
-                        Icon(Icons.Default.Shuffle,contentDescription=if(s.shuffleEnabled)"Desativar aleatório" else "Ativar aleatório",tint=if(s.shuffleEnabled)albumAccent else Mu,modifier=Modifier.size(20.dp))
-                    }
-                    Spacer(Modifier.width(18.dp))
-                    IconButton(onClick=player::cycleRepeat,modifier=Modifier.size(42.dp)) {
-                        Icon(if(s.repeatMode==androidx.media3.common.Player.REPEAT_MODE_ONE)Icons.Default.RepeatOne else Icons.Default.Repeat,contentDescription=when(s.repeatMode){androidx.media3.common.Player.REPEAT_MODE_ONE->"Repetir faixa";androidx.media3.common.Player.REPEAT_MODE_ALL->"Repetir fila";else->"Repetir desligado"},tint=if(s.repeatMode!=androidx.media3.common.Player.REPEAT_MODE_OFF)albumAccent else Mu,modifier=Modifier.size(20.dp))
+                    if(current!=null)IconButton(onClick={lyricScope.launch{collections.toggleFavorite(current)}},modifier=Modifier.size(48.dp)){
+                        Icon(if(isFavorite)Icons.Default.Favorite else Icons.Default.FavoriteBorder,if(isFavorite)"Remover dos favoritos" else "Adicionar aos favoritos",tint=albumAccent,modifier=Modifier.size(22.dp))
                     }
                 }
-                Spacer(Modifier.height(8.dp))
-                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-                    Icon(Icons.Default.VolumeDown,"Volume",tint=Mu,modifier=Modifier.size(18.dp))
+                WaveSeekBar(current,s.positionMs,s.durationMs,albumAccent,modifier=Modifier.padding(start=18.dp,end=18.dp,top=16.dp),onSeek=player::seekTo)
+                Row(Modifier.fillMaxWidth().padding(horizontal=24.dp),horizontalArrangement=Arrangement.SpaceBetween){
+                    Text(time(s.positionMs),color=CobreColors.Pedra,fontFamily=CobreMono,fontSize=11.sp)
+                    Text("-${time((s.durationMs-s.positionMs).coerceAtLeast(0))}",color=CobreColors.Pedra,fontFamily=CobreMono,fontSize=11.sp)
+                }
+                Row(Modifier.fillMaxWidth().padding(top=10.dp),horizontalArrangement=Arrangement.Center,verticalAlignment=Alignment.CenterVertically){
+                    ModeToggle(Icons.Default.Shuffle,if(s.shuffleEnabled)"Desativar aleatório" else "Ativar aleatório",s.shuffleEnabled,albumAccent,player::toggleShuffle)
+                    Spacer(Modifier.width(6.dp))
+                    IconButton(onClick=player::previous,modifier=Modifier.size(52.dp)){Icon(Icons.Default.SkipPrevious,"Anterior",tint=CobreColors.Creme,modifier=Modifier.size(30.dp))}
+                    Spacer(Modifier.width(10.dp))
+                    Box(
+                        Modifier.size(72.dp).graphicsLayer{scaleX=playScale;scaleY=playScale}
+                            .shadow(14.dp,CircleShape,ambientColor=albumAccent,spotColor=albumAccent)
+                            .clip(CircleShape).background(albumAccent).sheen().border(1.dp,Color.White.copy(alpha=.15f),CircleShape)
+                            .clickable(interactionSource=playPress,indication=null,onClick=player::toggle),
+                        contentAlignment=Alignment.Center,
+                    ){Icon(if(s.playing)Icons.Default.Pause else Icons.Default.PlayArrow,if(s.playing)"Pausar" else "Reproduzir",tint=ink,modifier=Modifier.size(30.dp))}
+                    Spacer(Modifier.width(10.dp))
+                    IconButton(onClick=player::next,modifier=Modifier.size(52.dp)){Icon(Icons.Default.SkipNext,"Próxima",tint=CobreColors.Creme,modifier=Modifier.size(30.dp))}
+                    Spacer(Modifier.width(6.dp))
+                    val repeatOne=s.repeatMode==androidx.media3.common.Player.REPEAT_MODE_ONE
+                    ModeToggle(if(repeatOne)Icons.Default.RepeatOne else Icons.Default.Repeat,when(s.repeatMode){androidx.media3.common.Player.REPEAT_MODE_ONE->"Repetir faixa";androidx.media3.common.Player.REPEAT_MODE_ALL->"Repetir fila";else->"Repetir desligado"},s.repeatMode!=androidx.media3.common.Player.REPEAT_MODE_OFF,albumAccent,player::cycleRepeat)
+                }
+                Row(Modifier.fillMaxWidth().padding(start=28.dp,end=28.dp,top=12.dp),verticalAlignment=Alignment.CenterVertically){
+                    Icon(Icons.Default.VolumeDown,"Volume",tint=CobreColors.Pedra,modifier=Modifier.size(18.dp))
                     MinimalPlayerSlider(value=volume,valueRange=0f..1f,color=albumAccent,modifier=Modifier.weight(1f).padding(horizontal=10.dp),onValueChange={volume=it;audio.setStreamVolume(AudioManager.STREAM_MUSIC,(it*maxVolume).toInt().coerceIn(0,maxVolume),0)})
-                    Text("${(volume*100).toInt()}%",color=Mu,style=MaterialTheme.typography.labelSmall,modifier=Modifier.width(34.dp),textAlign=TextAlign.End)
+                    Text("${(volume*100).toInt()}%",color=CobreColors.Pedra,fontFamily=CobreMono,fontSize=11.sp,modifier=Modifier.width(38.dp),textAlign=TextAlign.End)
                 }
                 if(showSpectrum)AudioSpectrumVisualizer(s.playing)
-                TextButton(onClick=::requestLyrics,modifier=Modifier.align(Alignment.CenterHorizontally)){
-                    Icon(Icons.Default.MusicNote,null,tint=albumAccent,modifier=Modifier.size(18.dp))
-                    Spacer(Modifier.width(7.dp))
-                    Text("Letras",color=Tx)
-                    Icon(Icons.Default.KeyboardArrowUp,null,tint=Mu,modifier=Modifier.size(18.dp))
+                Spacer(Modifier.height(8.dp))
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal=14.dp,vertical=6.dp),horizontalArrangement=Arrangement.SpaceAround,verticalAlignment=Alignment.CenterVertically){
+                PlayerTrayItem(Icons.Default.MusicNote,"Letra","Abrir letra",false,albumAccent,::requestLyrics)
+                PlayerTrayItem(Icons.Default.Album,"Vinil",if(vinylEnabled)"Mostrar capa do álbum" else "Mostrar vinil",vinylEnabled,albumAccent){onVinylToggle(!vinylEnabled)}
+                if(hasDesktopGrant&&desktopTrackId!=null)PlayerTrayItem(Icons.Default.Computer,"Computador","Tocar no computador",false,albumAccent){confirmDesktopPlayback=true}
+                Box{
+                    PlayerTrayItem(Icons.Default.MoreHoriz,"Mais","Mais ações da faixa",false,albumAccent){moreActionsExpanded=true}
+                    DropdownMenu(expanded=moreActionsExpanded,onDismissRequest={moreActionsExpanded=false}){
+                        current?.let{track->
+                            DropdownMenuItem(text={Text("Adicionar à playlist")},leadingIcon={Icon(Icons.Default.PlaylistAdd,null)},onClick={moreActionsExpanded=false;showPlaylistDialog=true})
+                            DropdownMenuItem(text={Text("Buscar ou trocar capa")},leadingIcon={Icon(Icons.Default.Edit,null)},onClick={moreActionsExpanded=false;onChangeCover(track)})
+                        }
+                        currentAlbum?.let{item->DropdownMenuItem(text={Text("Créditos e encarte")},leadingIcon={Icon(Icons.Default.Info,null)},onClick={moreActionsExpanded=false;onAlbumInfo(item)})}
+                        DropdownMenuItem(text={Text(if(showSpectrum)"Ocultar espectro de áudio" else "Mostrar espectro de áudio")},leadingIcon={Icon(Icons.Default.Equalizer,null)},onClick={moreActionsExpanded=false;showSpectrum=!showSpectrum})
+                        if(current?.uri?.scheme=="content")DropdownMenuItem(text={Text("Compartilhar arquivo de áudio")},leadingIcon={Icon(Icons.Default.Share,null)},onClick={
+                            moreActionsExpanded=false
+                            runCatching{Intent(Intent.ACTION_SEND).apply{type="audio/*";putExtra(Intent.EXTRA_STREAM,current.uri);addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)}.let{context.startActivity(Intent.createChooser(it,"Compartilhar faixa"))}}
+                                .onFailure{Toast.makeText(context,"Não foi possível compartilhar este arquivo.",Toast.LENGTH_SHORT).show()}
+                        })
+                    }
                 }
-                Spacer(Modifier.height(14.dp))
             }
         }
+        if(showLyrics)LyricsScreen(current,lyrics,lyricsLoading,s.positionMs,s.durationMs,s.playing,albumAccent,player::seekTo,player::previous,player::toggle,player::next,{showLyrics=false})
     }
     if(confirmDesktopPlayback&&desktopTrackId!=null)AlertDialog(
         onDismissRequest={confirmDesktopPlayback=false},
@@ -300,27 +333,6 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
         }){Text("Criar",color=MaterialTheme.colorScheme.primary)}},
         dismissButton={TextButton(onClick={showPlaylistDialog=false}){Text("Cancelar",color=Mu)}}
     )
-    if(showLyrics) LyricsSheet(current?.title.orEmpty(),current?.artist.orEmpty(),lyrics,lyricsLoading,s.positionMs,{showLyrics=false})
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable internal fun LyricsSheet(title:String,artist:String,lyrics:TrackLyrics?,loading:Boolean,positionMs:Long,onDismiss:()->Unit){
-    val state=rememberModalBottomSheetState(skipPartiallyExpanded=true)
-    val active=lyrics?.activeLine(positionMs)?:-1
-    val listState=androidx.compose.foundation.lazy.rememberLazyListState()
-    LaunchedEffect(active,lyrics?.synchronized){if(lyrics?.synchronized==true&&active>=0)runCatching{listState.animateScrollToItem(active)}}
-    ModalBottomSheet(onDismissRequest=onDismiss,sheetState=state,containerColor=Panel,contentColor=Tx){
-        Column(Modifier.fillMaxWidth().heightIn(min=300.dp,max=610.dp).padding(horizontal=20.dp)){
-            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("LETRA",color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.labelMedium,letterSpacing=1.8.sp);Text(title,color=Tx,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis);Text(artist,color=Mu,style=MaterialTheme.typography.bodySmall,maxLines=1,overflow=TextOverflow.Ellipsis)};IconButton(onClick=onDismiss){Icon(Icons.Default.Close,"Fechar letra",tint=Mu)}}
-            when{
-                loading->Box(Modifier.fillMaxWidth().weight(1f),contentAlignment=Alignment.Center){CircularProgressIndicator(color=MaterialTheme.colorScheme.primary)}
-                lyrics==null->Box(Modifier.fillMaxWidth().weight(1f),contentAlignment=Alignment.Center){Text("Não encontramos a letra desta faixa. Conecte-se à internet e tente novamente.",color=Mu,textAlign=TextAlign.Center)}
-                lyrics.instrumental->Box(Modifier.fillMaxWidth().weight(1f),contentAlignment=Alignment.Center){Text("Faixa instrumental",color=Mu,style=MaterialTheme.typography.titleMedium)}
-                lyrics.synchronized->LazyColumn(state=listState,modifier=Modifier.weight(1f),contentPadding=PaddingValues(top=18.dp,bottom=24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){itemsIndexed(lyrics.lines){index,line->Text(line.text,color=if(index==active)Tx else Mu.copy(alpha=.8f),fontSize=if(index==active)22.sp else 19.sp,fontWeight=if(index==active)FontWeight.Bold else FontWeight.Medium,modifier=Modifier.fillMaxWidth())}}
-                else->Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top=18.dp,bottom=24.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){lyrics.lines.forEach{Text(it.text,color=Tx,fontSize=18.sp,lineHeight=27.sp)}}
-            }
-        }
-    }
 }
 
 @Composable internal fun Cover(track:Track?,modifier:Modifier=Modifier){

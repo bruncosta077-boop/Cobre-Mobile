@@ -17,10 +17,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -119,8 +117,6 @@ private const val USER_SCROLL_PAUSE_MS = 4_000L
                 drawRect(Brush.radialGradient(0f to Color(0xFF3A1D0E), .5f to Color(0xFF1A1512), 1f to CobreColors.Carvao, center = Offset(size.width / 2f, 0f), radius = size.width * 1.1f))
             }
             .pointerInput(Unit) { detectTapGestures { } } // não deixa o toque atravessar para o player
-            .statusBarsPadding()
-            .navigationBarsPadding()
     ) {
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
