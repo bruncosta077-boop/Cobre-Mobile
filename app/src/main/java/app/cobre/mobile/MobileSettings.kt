@@ -48,7 +48,7 @@ class MobileSettings(context: Context) {
         private set
     var dynamicAlbumColors by mutableStateOf(appearancePrefs.getBoolean("dynamic_album_colors", false))
         private set
-    var progressStyle by mutableStateOf(ProgressStyle.fromKey(appearancePrefs.getString("progress_style", null)))
+    internal var progressStyle by mutableStateOf(ProgressStyle.fromKey(appearancePrefs.getString("progress_style", null)))
         private set
     var folderUri by mutableStateOf(accessPrefs.getString("library_folder", null))
         private set
@@ -70,7 +70,7 @@ class MobileSettings(context: Context) {
         appearancePrefs.edit().putBoolean("vinyl_player", enabled).apply()
     }
 
-    fun saveProgressStyle(style: ProgressStyle) {
+    internal fun saveProgressStyle(style: ProgressStyle) {
         progressStyle = style
         appearancePrefs.edit().putString("progress_style", style.key).apply()
     }
