@@ -240,6 +240,31 @@ import androidx.compose.ui.unit.sp
     }
 }
 
+/** As barras do símbolo do Cobre, animadas, no lugar do número da faixa que está tocando. */
+@Composable internal fun NowPlayingBars(color: Color, modifier: Modifier = Modifier) {
+    val animate = animationsEnabled()
+    val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "barras")
+    val heights = listOf(.45f to 1f, .8f to .4f, 1f to .55f).mapIndexed { i, (from, to) ->
+        if (!animate) androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(from) }
+        else transition.animateFloat(
+            from, to,
+            androidx.compose.animation.core.infiniteRepeatable(
+                androidx.compose.animation.core.tween(550 + i * 120, easing = WarmEasing),
+                androidx.compose.animation.core.RepeatMode.Reverse,
+            ),
+            label = "barra$i",
+        )
+    }
+    Canvas(modifier.size(16.dp, 12.dp)) {
+        val bar = 2.5.dp.toPx()
+        val gap = (this.size.width - bar * 3) / 2
+        heights.forEachIndexed { i, state ->
+            val h = this.size.height * state.value
+            drawRect(color, Offset(i * (bar + gap), this.size.height - h), Size(bar, h))
+        }
+    }
+}
+
 /** Item da navegação inferior. */
 internal data class CobreNavItem(val label: String, val icon: ImageVector, val selected: Boolean, val onClick: () -> Unit)
 
