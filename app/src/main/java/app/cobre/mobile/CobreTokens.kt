@@ -17,6 +17,7 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.em
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -38,9 +39,10 @@ internal object CobreColors {
 }
 
 /** Tipografia do Desktop: Bricolage Grotesque em tudo, títulos pesados e apertados, rótulos pequenos em mono. */
-internal val CobreTypography: androidx.compose.material3.Typography = androidx.compose.material3.Typography().let { base ->
+// lazy: as famílias de fonte abaixo são declaradas depois neste arquivo e ainda não existiriam na inicialização.
+internal val CobreTypography: androidx.compose.material3.Typography by lazy { androidx.compose.material3.Typography().let { base ->
     fun androidx.compose.ui.text.TextStyle.display() = copy(fontFamily = CobreDisplay)
-    fun androidx.compose.ui.text.TextStyle.heavy() = copy(fontFamily = CobreDisplay, fontWeight = FontWeight.ExtraBold, letterSpacing = androidx.compose.ui.unit.TextUnit(-0.03f, androidx.compose.ui.unit.TextUnitType.Em))
+    fun androidx.compose.ui.text.TextStyle.heavy() = copy(fontFamily = CobreDisplay, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.03).em)
     base.copy(
         displayLarge = base.displayLarge.heavy(), displayMedium = base.displayMedium.heavy(), displaySmall = base.displaySmall.heavy(),
         headlineLarge = base.headlineLarge.heavy(), headlineMedium = base.headlineMedium.heavy(), headlineSmall = base.headlineSmall.heavy(),
@@ -49,7 +51,7 @@ internal val CobreTypography: androidx.compose.material3.Typography = androidx.c
         labelLarge = base.labelLarge.display(), labelMedium = base.labelMedium.display(),
         labelSmall = base.labelSmall.copy(fontFamily = CobreMono, fontWeight = FontWeight.Medium),
     )
-}
+} }
 
 /** Movimento "aquecer" do Desktop: cubic-bezier(.22,.8,.24,1). */
 internal val WarmEasing: Easing = CubicBezierEasing(.22f, .8f, .24f, 1f)
