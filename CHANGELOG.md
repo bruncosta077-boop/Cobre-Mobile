@@ -1,5 +1,11 @@
 # Histórico de versões — Cobre Mobile
 
+## 0.49.0-rc.4 — faixas da biblioteca
+
+- Mantém arquivos distintos da mesma origem mesmo com tags iguais. Compara títulos em outros alfabetos e o número do disco ao unir bibliotecas.
+- Ao abrir um álbum pela busca, a lista mostra todas as faixas.
+- Inclui áudios indexados na pasta escolhida mesmo sem a marca de música do Android. Fora de uma pasta específica também inclui M4A, exceto toques, notificações e alarmes.
+
 ## 0.49.0-rc.3 — correções da navegação e da barra de progresso
 
 - A navegação inferior volta a mostrar Início, Buscar e Ajustes lado a lado, com a altura certa.

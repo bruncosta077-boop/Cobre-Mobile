@@ -97,7 +97,13 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
     val trackSnapshotIdentity=IdentityKey(tracks)
     val filtered by produceState(tracks,trackSnapshotIdentity,q){val snapshot=tracks;value=withContext(Dispatchers.Default){if(q.isBlank())snapshot else snapshot.filter{it.title.lowercase().contains(q)||it.artist.lowercase().contains(q)||it.albumArtist.lowercase().contains(q)||it.album.lowercase().contains(q)}}}
     val filteredIdentity=IdentityKey(filtered)
-    val libraryViews by produceState<LibraryViews?>(null,library,filteredIdentity){val snapshot=filtered;value=withContext(Dispatchers.Default){val albums=library.albums(snapshot);LibraryViews(albums,library.artistsFromAlbums(albums))}}
+    val libraryViews by produceState<LibraryViews?>(null,library,trackSnapshotIdentity,filteredIdentity){
+        value = withContext(Dispatchers.Default) {
+            val matches = filtered.mapTo(hashSetOf()) { it.uri }
+            val albums = library.albums(tracks).filter { album -> album.tracks.any { it.uri in matches } }
+            LibraryViews(albums, library.artistsFromAlbums(albums))
+        }
+    }
     Column(Modifier.fillMaxSize()){
         CobrePillRow(Modifier.padding(top=6.dp)){
             LibrarySource.entries.forEach{item->
@@ -162,7 +168,11 @@ internal data class LibraryViews(val albums:List<Album>,val artists:List<Artist>
 internal fun selectLibrarySource(tracks:List<Track>,source:LibrarySource):List<Track>{
     val selected=when(source){LibrarySource.All->tracks;LibrarySource.Phone->tracks.filter{it.uri.scheme!="http"&&it.uri.scheme!="file"};LibrarySource.Desktop->tracks.filter{it.uri.scheme=="http"};LibrarySource.Downloaded->tracks.filter{it.uri.scheme=="file"}}
     if(source!=LibrarySource.All)return selected
-    return selected.distinctBy(Track::libraryIdentity)
+    return mergeCatalogSources(selected.distinctBy { it.uri }, { it.uri.scheme.orEmpty() }) { track ->
+        listOf(track.albumArtist.trim().lowercase(), track.album.trim().lowercase(),
+            track.artist.trim().lowercase(), track.title.trim().lowercase(),
+            track.discNumber.coerceAtLeast(1).toString(), track.trackNumber.toString())
+    }
 }
 
 @Composable internal fun ArtistList(artists:List<Artist>,onClick:(Artist)->Unit){

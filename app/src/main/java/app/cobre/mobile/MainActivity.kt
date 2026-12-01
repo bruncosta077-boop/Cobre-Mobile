@@ -109,7 +109,8 @@ class MainActivity:ComponentActivity(){
     val askNotifications=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){}
     var folderUri by remember{mutableStateOf(settings.folderUri)}
     val folderPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()){uri->if(uri!=null){runCatching{context.contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)};settings.setFolder(uri.toString());folderUri=uri.toString()}}
-    var localTracks by remember{mutableStateOf<List<Track>?>(null)}; var desktopTracks by remember{mutableStateOf<List<Track>>(emptyList())}; var desktopStatus by remember{mutableStateOf("")}; var desktopCatalogResponseMs by remember{mutableStateOf<Long?>(null)}
+    var localRefreshKey by remember { mutableIntStateOf(0) }
+    var localTracks by remember(folderUri, granted){mutableStateOf<List<Track>?>(null)}; var desktopTracks by remember{mutableStateOf<List<Track>>(emptyList())}; var desktopStatus by remember{mutableStateOf("")}; var desktopCatalogResponseMs by remember{mutableStateOf<Long?>(null)}
     var desktopRefreshKey by remember{mutableIntStateOf(0)}
     var desktopAuthorizationRevision by remember{mutableIntStateOf(0)}
     var librarySource by remember{mutableStateOf(LibrarySource.All)}
@@ -297,7 +298,16 @@ class MainActivity:ComponentActivity(){
         }
         accountSessionReady=true
     }
-    LaunchedEffect(granted,folderUri){localTracks=if(granted)runCatching{library.load(folderUri?.let{Uri.parse(it)})}.getOrDefault(emptyList()) else emptyList()}
+    LaunchedEffect(granted, folderUri, localRefreshKey) {
+        try {
+            localTracks = if (granted) library.load(folderUri?.let(Uri::parse)) else emptyList()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            if (localTracks == null) localTracks = emptyList()
+            Toast.makeText(context, "Não foi possível ler a biblioteca. Confira a pasta e tente atualizar.", Toast.LENGTH_LONG).show()
+        }
+    }
     LaunchedEffect(settings.desktopUrl,desktopRefreshKey,desktopAuthorizationRevision,accountSessionReady){
         if(!accountSessionReady)return@LaunchedEffect
         val address=settings.desktopUrl
@@ -354,7 +364,7 @@ class MainActivity:ComponentActivity(){
             }
         },{track->coverSearchAlbum=Album(track.albumArtist.ifBlank{track.artist},track.album,track.year,listOf(track))},collections,{selectedAlbum->albumInfoAlbum=selectedAlbum},settings.progressStyle,settings::saveProgressStyle)
         else {
-            Header(page,search,query,{query=it},{search=!search;query="";tab=LibraryTab.Tracks;album=null;artist=null},{queueOpenedFromPlayer=false;navigateTo(Page.Queue,false)},{navigateTo(Page.Collections,false)},{scope.launch{granted=ContextCompat.checkSelfPermission(context,permission)==PackageManager.PERMISSION_GRANTED;localTracks=if(granted)runCatching{library.load(folderUri?.let{Uri.parse(it)})}.getOrDefault(emptyList()) else emptyList();desktopRefreshKey++}})
+            Header(page,search,query,{query=it},{search=!search;query="";tab=LibraryTab.Tracks;album=null;artist=null},{queueOpenedFromPlayer=false;navigateTo(Page.Queue,false)},{navigateTo(Page.Collections,false)},{granted=ContextCompat.checkSelfPermission(context,permission)==PackageManager.PERMISSION_GRANTED;localRefreshKey++;desktopRefreshKey++})
             if(activeBatchLabel!=null||batchResult!=null){
                 val progress=((batchFinished+downloadProgress/100f)/batchTotal.coerceAtLeast(1)).coerceIn(0f,1f)
                 Card(Modifier.fillMaxWidth().padding(horizontal=14.dp,vertical=4.dp),colors=CardDefaults.cardColors(containerColor=CardBg),shape=RoundedCornerShape(13.dp)){

@@ -32,19 +32,32 @@ class LocalLibrary(private val context: Context) {
         val projection = arrayOf(
             MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST,
             MediaStore.Audio.Media.ALBUM_ARTIST, MediaStore.Audio.Media.ALBUM, MediaStore.Audio.Media.TRACK,
-            MediaStore.Audio.Media.DURATION, MediaStore.Audio.Media.YEAR,
+            MediaStore.Audio.Media.DURATION, MediaStore.Audio.Media.YEAR, MediaStore.Audio.Media.DISPLAY_NAME,
         )
-        val relativePath = folderUri?.let {
-            runCatching { DocumentsContract.getTreeDocumentId(it).substringAfter(':', "").trim('/') }.getOrNull()
-        }.orEmpty()
-        val selection = if (relativePath.isBlank()) "${MediaStore.Audio.Media.IS_MUSIC} != 0"
-            else "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.RELATIVE_PATH} LIKE ?"
-        val selectionArgs = if (relativePath.isBlank()) null else arrayOf("$relativePath/%")
+        val treeId = folderUri?.let {
+            require(it.authority == "com.android.externalstorage.documents") { "Selecione uma pasta do armazenamento do celular ou do cartão SD." }
+            DocumentsContract.getTreeDocumentId(it).also { id -> require(':' in id) }
+        }
+        val volume = treeId?.substringBefore(':')?.lowercase()?.let { if (it == "primary") MediaStore.VOLUME_EXTERNAL_PRIMARY else it }
+        val path = treeId?.substringAfter(':')?.trim('/').orEmpty()
+        val selection = when {
+            volume == null -> """(is_music != 0 OR
+                (_display_name LIKE '%.m4a' AND is_ringtone = 0 AND is_notification = 0 AND is_alarm = 0))"""
+            path.isEmpty() -> "volume_name = ?"
+            else -> "volume_name = ? AND relative_path GLOB ?"
+        }
+        val selectionArgs = volume?.let {
+            if (path.isEmpty()) arrayOf(it) else {
+                val literal = path.replace("[", "[[]").replace("*", "[*]").replace("?", "[?]")
+                arrayOf(it, "$literal/*")
+            }
+        }
         context.contentResolver.query(
             collection, projection, selection, selectionArgs,
             "${MediaStore.Audio.Media.ARTIST} COLLATE NOCASE ASC, ${MediaStore.Audio.Media.ALBUM} COLLATE NOCASE ASC, ${MediaStore.Audio.Media.TRACK} ASC",
         )?.use { cursor ->
             val idIndex = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+            val nameIndex = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
             val titleIndex = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
             val artistIndex = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
             val albumArtistIndex = cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM_ARTIST)
@@ -60,14 +73,14 @@ class LocalLibrary(private val context: Context) {
                 val rawAlbumArtist = if (albumArtistIndex >= 0) cursor.getString(albumArtistIndex) else null
                 items += Track(
                     id, ContentUris.withAppendedId(collection, id),
-                    value(cursor.getString(titleIndex), "Faixa sem título"),
+                    value(cursor.getString(titleIndex), cursor.getString(nameIndex)?.substringBeforeLast('.') ?: "Faixa sem título"),
                     value(rawArtist, "Artista desconhecido"),
                     value(rawAlbumArtist, value(rawArtist, "Artista desconhecido")),
                     value(cursor.getString(albumIndex), "Sem álbum"), rawTrack % 1000, rawTrack / 1000,
                     cursor.getLong(durationIndex).coerceAtLeast(0), cursor.getInt(yearIndex).coerceAtLeast(0),
                 )
             }
-        }
+        } ?: error("O Android não retornou a biblioteca de áudio.")
         items
     }
 
