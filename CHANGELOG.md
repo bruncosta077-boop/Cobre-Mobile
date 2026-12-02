@@ -1,5 +1,11 @@
 # Histórico de versões — Cobre Mobile
 
+## 0.50.1 — controle do computador e menu dos álbuns
+
+- O atalho **Computador** no cabeçalho do player mostra a faixa e o estado da reprodução no PC pareado. Sem fila no celular, o atalho aparece na biblioteca.
+- O painel controla reprodução, faixa anterior e seguinte, posição e volume no PC. Também permite enviar uma faixa da biblioteca desse computador após confirmação.
+- **Corrigir metadados** está no menu que abre ao segurar a capa na grade ou na tela do álbum.
+
 ## 0.50.0 — metadados, reprodução e retomada
 
 - **Corrigir metadados**, no álbum, busca edições no MusicBrainz pelo álbum, artista, quantidade de faixas e títulos dos arquivos. Compare a edição faixa por faixa, ajuste associações e aplique título, artista, ano, disco e número na biblioteca do Cobre. É possível incluir arquivos da mesma pasta, restaurar as informações originais e ordenar as faixas corrigidas na fila atual.

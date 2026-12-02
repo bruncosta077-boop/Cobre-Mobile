@@ -22,6 +22,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
@@ -48,6 +49,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -92,7 +96,7 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 
 @Composable internal fun LibraryPage(tracks:List<Track>,library:LocalLibrary,collections:LibraryCollections,offlineTracks:List<Track>,downloadMessage:String,downloadProgress:Int,activeDownload:String?,onDownload:(Track)->Unit,onDownloadBatch:(List<Track>,String)->Unit,tab:LibraryTab,query:String,album:Album?,artist:Artist?,source:LibrarySource,sourceCounts:Map<LibrarySource,Int>,desktopStatus:String,onOpenConnections:()->Unit,onSource:(LibrarySource)->Unit,onTab:(LibraryTab)->Unit,onAlbum:(Album)->Unit,onArtist:(Artist)->Unit,onBack:()->Unit,onPlay:(List<Track>,Int)->Unit,onQueue:(Track)->Unit,onSearchCovers:(Album)->Unit,onAlbumInfo:(Album)->Unit,onRepair:(Album)->Unit,currentUri:Uri?=null){
     if(album!=null){AlbumPage(album,collections,onBack,onPlay,onQueue,onDownloadBatch,{onSearchCovers(album)},{onAlbumInfo(album)},{onRepair(album)});return}
-    if(artist!=null){Column{Row(Modifier.fillMaxWidth().padding(16.dp),verticalAlignment=Alignment.CenterVertically){IconButton(onClick=onBack){Icon(Icons.Default.ArrowBack,"Voltar",tint=MaterialTheme.colorScheme.primary)};Column{Text(artist.name,color=Tx,style=MaterialTheme.typography.titleLarge);Text("${artist.albums.size} álbuns · ${artist.tracks.size} faixas",color=Mu,style=MaterialTheme.typography.labelSmall)}};AlbumGrid(artist.albums,onAlbum,{onPlay(it,0)},{albumTracks->albumTracks.forEach(onQueue)},currentUri)};return}
+    if(artist!=null){Column{Row(Modifier.fillMaxWidth().padding(16.dp),verticalAlignment=Alignment.CenterVertically){IconButton(onClick=onBack){Icon(Icons.Default.ArrowBack,"Voltar",tint=MaterialTheme.colorScheme.primary)};Column{Text(artist.name,color=Tx,style=MaterialTheme.typography.titleLarge);Text("${artist.albums.size} álbuns · ${artist.tracks.size} faixas",color=Mu,style=MaterialTheme.typography.labelSmall)}};AlbumGrid(artist.albums,onAlbum,{onPlay(it,0)},{albumTracks->albumTracks.forEach(onQueue)},currentUri,onRepair)};return}
     val q=query.trim().lowercase()
     val trackSnapshotIdentity=IdentityKey(tracks)
     val filtered by produceState(tracks,trackSnapshotIdentity,q){val snapshot=tracks;value=withContext(Dispatchers.Default){if(q.isBlank())snapshot else snapshot.filter{it.title.lowercase().contains(q)||it.artist.lowercase().contains(q)||it.albumArtist.lowercase().contains(q)||it.album.lowercase().contains(q)}}}
@@ -131,7 +135,7 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
         }
         CobreTabs(listOf("Álbuns","Artistas","Faixas"),tab.ordinal,"${filtered.size} faixas",Modifier.padding(top=4.dp)){onTab(LibraryTab.entries[it])}
         when{filtered.isEmpty()->EmptyState(Icons.Default.LibraryMusic,if(source==LibrarySource.Downloaded)"Nenhuma faixa baixada" else if(q.isBlank())"Sua biblioteca está vazia" else "Nada encontrado",if(source==LibrarySource.Downloaded)"Na aba Computador, abra Faixas e toque no ícone de download para ouvir sem conexão." else if(q.isBlank()&&desktopStatus.isNotBlank()&&!desktopStatus.startsWith("Computador conectado"))desktopStatus else if(q.isBlank())"Conecte o computador para acessar sua coleção, ou escolha uma pasta local nas configurações." else "Tente outro nome de faixa, álbum ou artista.",actionLabel=if(source==LibrarySource.Downloaded)"" else "Conectar computador",action=if(source==LibrarySource.Downloaded)null else onOpenConnections)
-            tab==LibraryTab.Albums->if(libraryViews==null)Loading("Organizando álbuns…")else AlbumGrid(libraryViews!!.albums,onAlbum,{onPlay(it,0)},{albumTracks->albumTracks.forEach(onQueue)},currentUri)
+            tab==LibraryTab.Albums->if(libraryViews==null)Loading("Organizando álbuns…")else AlbumGrid(libraryViews!!.albums,onAlbum,{onPlay(it,0)},{albumTracks->albumTracks.forEach(onQueue)},currentUri,onRepair)
             tab==LibraryTab.Artists->if(libraryViews==null)Loading("Organizando artistas…")else ArtistList(libraryViews!!.artists,onArtist)
             else->TrackList(filtered,{i->onPlay(filtered,i)},onQueue,collections,offlineTracks,activeDownload,onDownload,currentUri)}
     }
@@ -140,14 +144,14 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 internal data class LibraryViews(val albums:List<Album>,val artists:List<Artist>)
 
 @OptIn(ExperimentalFoundationApi::class)
-@Composable internal fun AlbumGrid(albums:List<Album>,onClick:(Album)->Unit,onPlayAlbum:(List<Track>)->Unit={},onQueueAlbum:(List<Track>)->Unit={},playingUri:Uri?=null){
+@Composable internal fun AlbumGrid(albums:List<Album>,onClick:(Album)->Unit,onPlayAlbum:(List<Track>)->Unit={},onQueueAlbum:(List<Track>)->Unit={},playingUri:Uri?=null,onRepair:(Album)->Unit){
     val accent=MaterialTheme.colorScheme.primary
     LazyVerticalGrid(GridCells.Fixed(2),contentPadding=PaddingValues(start=18.dp,end=18.dp,top=16.dp,bottom=24.dp),horizontalArrangement=Arrangement.spacedBy(16.dp),verticalArrangement=Arrangement.spacedBy(22.dp)){
         items(albums,key=Album::key){a->
             var menu by remember{mutableStateOf(false)}
             val playing=playingUri!=null&&a.tracks.any{it.uri==playingUri}
             Box {
-                Column(Modifier.clip(RoundedCornerShape(16.dp)).combinedClickable(onClick={onClick(a)},onLongClick={menu=true}),horizontalAlignment=Alignment.CenterHorizontally) {
+                Column(Modifier.clip(RoundedCornerShape(16.dp)).combinedClickable(onClick={onClick(a)},onLongClickLabel="Opções do álbum",onLongClick={menu=true}),horizontalAlignment=Alignment.CenterHorizontally) {
                     // Capa quadrada com a moldura de cobre do Desktop no álbum que está tocando.
                     Box(Modifier.fillMaxWidth().aspectRatio(1f).then(if(playing)Modifier.border(1.5.dp,accent,RoundedCornerShape(17.dp)).padding(3.dp) else Modifier)){
                         Cover(a.tracks.first(),Modifier.fillMaxSize().shadow(10.dp,RoundedCornerShape(14.dp)).clip(RoundedCornerShape(14.dp)).border(1.dp,CobreColors.Linha,RoundedCornerShape(14.dp)).sheen(.5f))
@@ -158,6 +162,7 @@ internal data class LibraryViews(val albums:List<Album>,val artists:List<Artist>
                 DropdownMenu(expanded=menu,onDismissRequest={menu=false}) {
                     DropdownMenuItem(text={Text("Reproduzir álbum")},onClick={menu=false;onPlayAlbum(a.tracks)})
                     DropdownMenuItem(text={Text("Adicionar à fila")},onClick={menu=false;onQueueAlbum(a.tracks)})
+                    AlbumRepairMenuItem { menu = false; onRepair(a) }
                     DropdownMenuItem(text={Text("Abrir álbum")},onClick={menu=false;onClick(a)})
                 }
             }
@@ -218,10 +223,39 @@ internal fun selectLibrarySource(tracks:List<Track>,source:LibrarySource):List<T
         }
     }
 }
+@Composable
+private fun AlbumRepairMenuItem(onRepair: () -> Unit) {
+    DropdownMenuItem(
+        text = { Text("Corrigir metadados") },
+        leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+        onClick = onRepair,
+    )
+}
+
+@Composable
+private fun AlbumCoverWithRepairMenu(album: Album, onRepair: () -> Unit) {
+    var expanded by remember(album.key) { mutableStateOf(false) }
+    val openMenu = { expanded = true }
+    Box {
+        Cover(
+            album.tracks.first(),
+            Modifier.fillMaxWidth().aspectRatio(1.05f).clip(RoundedCornerShape(14.dp))
+                .pointerInput(album.key) { detectTapGestures(onLongPress = { openMenu() }) }
+                .semantics { onLongClick(label = "Opções do álbum") { openMenu(); true } },
+        )
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            AlbumRepairMenuItem {
+                expanded = false
+                onRepair()
+            }
+        }
+    }
+}
+
 @Composable internal fun AlbumPage(album:Album,collections:LibraryCollections,onBack:()->Unit,onPlay:(List<Track>,Int)->Unit,onQueue:(Track)->Unit,onDownloadBatch:(List<Track>,String)->Unit,onSearchCovers:()->Unit,onAlbumInfo:()->Unit,onRepair:()->Unit){
     val scope=rememberCoroutineScope()
     val rating=collections.rating(album)
-    LazyColumn(contentPadding=PaddingValues(bottom=18.dp)){item{Column(Modifier.padding(horizontal=18.dp)){TextButton(onClick=onBack){Icon(Icons.Default.ArrowBack,null,tint=MaterialTheme.colorScheme.primary);Spacer(Modifier.width(6.dp));Text("Biblioteca",color=MaterialTheme.colorScheme.primary)};Cover(album.tracks.first(),Modifier.fillMaxWidth().aspectRatio(1.05f).clip(RoundedCornerShape(14.dp)));Text(album.title,color=Tx,style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold,maxLines=2,overflow=TextOverflow.Ellipsis,modifier=Modifier.padding(top=14.dp));Text(album.artist,color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.titleMedium);Text("${if(album.year>0)"${album.year} · " else ""}${album.tracks.size} faixas",color=Mu,style=MaterialTheme.typography.bodySmall);Row(verticalAlignment=Alignment.CenterVertically,modifier=Modifier.padding(top=6.dp)){Text("Sua avaliação",color=Mu,style=MaterialTheme.typography.bodySmall);Spacer(Modifier.width(7.dp));(1..5).forEach{star->IconButton(onClick={scope.launch{collections.setRating(album,if(rating==star)0 else star)}},modifier=Modifier.size(30.dp)){Icon(if(star<=rating)Icons.Default.Star else Icons.Default.StarBorder,"${star} estrelas",tint=if(star<=rating)MaterialTheme.colorScheme.primary else Mu,modifier=Modifier.size(20.dp))}}};Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical=12.dp),horizontalArrangement=Arrangement.spacedBy(4.dp),verticalAlignment=Alignment.CenterVertically){Button(onClick={onPlay(album.tracks,0)},colors=ButtonDefaults.buttonColors(containerColor=MaterialTheme.colorScheme.primary),shape=RoundedCornerShape(24.dp)){Icon(Icons.Default.PlayArrow,null);Text("Reproduzir")};TextButton(onClick={onDownloadBatch(album.tracks,"álbum ${album.title}")},enabled=album.tracks.any{it.uri.scheme=="http"}){Icon(Icons.Default.Download,null,tint=MaterialTheme.colorScheme.primary);Text("Offline",color=Tx)};TextButton(onClick={album.tracks.forEach(onQueue)}){Icon(Icons.Default.QueueMusic,null,tint=MaterialTheme.colorScheme.primary);Text("Fila",color=Tx)};TextButton(onClick=onSearchCovers){Icon(Icons.Default.Search,null,tint=MaterialTheme.colorScheme.primary);Text("Capa",color=Tx)};TextButton(onClick=onAlbumInfo){Icon(Icons.Default.AutoStories,null,tint=MaterialTheme.colorScheme.primary);Text("Encarte",color=Tx)}};TextButton(onClick=onRepair){Text("Corrigir metadados")}}}
+    LazyColumn(contentPadding=PaddingValues(bottom=18.dp)){item{Column(Modifier.padding(horizontal=18.dp)){TextButton(onClick=onBack){Icon(Icons.Default.ArrowBack,null,tint=MaterialTheme.colorScheme.primary);Spacer(Modifier.width(6.dp));Text("Biblioteca",color=MaterialTheme.colorScheme.primary)};AlbumCoverWithRepairMenu(album, onRepair);Text(album.title,color=Tx,style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold,maxLines=2,overflow=TextOverflow.Ellipsis,modifier=Modifier.padding(top=14.dp));Text(album.artist,color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.titleMedium);Text("${if(album.year>0)"${album.year} · " else ""}${album.tracks.size} faixas",color=Mu,style=MaterialTheme.typography.bodySmall);Row(verticalAlignment=Alignment.CenterVertically,modifier=Modifier.padding(top=6.dp)){Text("Sua avaliação",color=Mu,style=MaterialTheme.typography.bodySmall);Spacer(Modifier.width(7.dp));(1..5).forEach{star->IconButton(onClick={scope.launch{collections.setRating(album,if(rating==star)0 else star)}},modifier=Modifier.size(30.dp)){Icon(if(star<=rating)Icons.Default.Star else Icons.Default.StarBorder,"${star} estrelas",tint=if(star<=rating)MaterialTheme.colorScheme.primary else Mu,modifier=Modifier.size(20.dp))}}};Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical=12.dp),horizontalArrangement=Arrangement.spacedBy(4.dp),verticalAlignment=Alignment.CenterVertically){Button(onClick={onPlay(album.tracks,0)},colors=ButtonDefaults.buttonColors(containerColor=MaterialTheme.colorScheme.primary),shape=RoundedCornerShape(24.dp)){Icon(Icons.Default.PlayArrow,null);Text("Reproduzir")};TextButton(onClick={onDownloadBatch(album.tracks,"álbum ${album.title}")},enabled=album.tracks.any{it.uri.scheme=="http"}){Icon(Icons.Default.Download,null,tint=MaterialTheme.colorScheme.primary);Text("Offline",color=Tx)};TextButton(onClick={album.tracks.forEach(onQueue)}){Icon(Icons.Default.QueueMusic,null,tint=MaterialTheme.colorScheme.primary);Text("Fila",color=Tx)};TextButton(onClick=onSearchCovers){Icon(Icons.Default.Search,null,tint=MaterialTheme.colorScheme.primary);Text("Capa",color=Tx)};TextButton(onClick=onAlbumInfo){Icon(Icons.Default.AutoStories,null,tint=MaterialTheme.colorScheme.primary);Text("Encarte",color=Tx)}}}}
         itemsIndexed(album.tracks,key={_,track->track.uri.toString()}){index,t->
             var menu by remember(t.uri){mutableStateOf(false)}
             Row(Modifier.fillMaxWidth().clickable{onPlay(album.tracks,index)}.padding(start=22.dp,end=12.dp,top=7.dp,bottom=7.dp),verticalAlignment=Alignment.CenterVertically){

@@ -1,5 +1,10 @@
 # Cobre Mobile — status
 
+## 0.50.1
+
+- Controle do Desktop pelo player e pela biblioteca quando o celular está sem fila. A leitura do estado pausa quando o aplicativo sai do primeiro plano.
+- Correção de metadados no menu de pressão longa da capa, na grade e na página do álbum.
+
 ## 0.50.0
 
 - A branch principal foi alinhada à 0.49.0-rc.8 antes desta atualização.

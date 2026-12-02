@@ -235,6 +235,8 @@ class PlayerController(context: Context) {
         queue = queue.toMutableList().also { it.add(to, it.removeAt(from)) }; p.moveMediaItem(from, to); sync(p, forceSave = true)
     }
     fun clearQueue() { queue = emptyList(); controller?.clearMediaItems(); controller?.let { sync(it, forceSave = true) } }
+    fun pause() { controller?.pause() }
+
     fun toggle() { controller?.let {
         if (it.playWhenReady && it.playbackState != Player.STATE_IDLE && it.playbackState != Player.STATE_ENDED) it.pause()
         else { if (it.playbackState == Player.STATE_IDLE && it.mediaItemCount > 0) it.prepare(); it.play() }

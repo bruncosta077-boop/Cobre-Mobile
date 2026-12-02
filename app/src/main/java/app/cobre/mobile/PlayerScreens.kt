@@ -179,7 +179,7 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
     }
 }
 
-@Composable internal fun PlayerPage(s:NowPlaying,player:PlayerController,desktopOrigin:String,hasDesktopGrant:Boolean,vinylEnabled:Boolean,dynamicAlbumColors:Boolean,artworkRepository:CoverArtworkRepository,grantToken:String?,onVinylToggle:(Boolean)->Unit,onClose:()->Unit,onQueue:()->Unit,onPlayOnDesktop:(Int)->Unit,onChangeCover:(Track)->Unit,collections:LibraryCollections,onAlbumInfo:(Album)->Unit,progressStyle:ProgressStyle=ProgressStyle.Line,onProgressStyle:(ProgressStyle)->Unit={}){
+@Composable internal fun PlayerPage(s:NowPlaying,player:PlayerController,desktopAccount:CobreIdRepository,desktopOrigin:String,hasDesktopGrant:Boolean,vinylEnabled:Boolean,dynamicAlbumColors:Boolean,artworkRepository:CoverArtworkRepository,grantToken:String?,onVinylToggle:(Boolean)->Unit,onClose:()->Unit,onQueue:()->Unit,onTrackSentToDesktop:()->Unit,onChangeCover:(Track)->Unit,collections:LibraryCollections,onAlbumInfo:(Album)->Unit,progressStyle:ProgressStyle=ProgressStyle.Line,onProgressStyle:(ProgressStyle)->Unit={}){
     val context=LocalContext.current
     val audio=context.getSystemService(android.content.Context.AUDIO_SERVICE) as AudioManager
     val maxVolume=audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
@@ -209,10 +209,7 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
     LaunchedEffect(current?.uri,showLyrics){if(showLyrics)requestLyrics()}
     val desktopRepository=remember{DesktopLibraryRepository()}
     val desktopTrackId=current?.let{desktopRepository.desktopTrackIdForRemotePlayback(it,desktopOrigin)}
-    val desktopAccount = remember(context) { CobreIdRepository(context) }
     val preparation by AudioPreparationStatus.state.collectAsState()
-    var showDesktopControls by remember { mutableStateOf(false) }
-    var confirmDesktopPlayback by remember(current?.uri){mutableStateOf(false)}
     val source=if(current?.uri?.path?.startsWith("/v1/tracks/")==true||current?.uri?.path?.startsWith("/stream/")==true)"COMPUTADOR · REDE LOCAL" else "BIBLIOTECA DO CELULAR"
     val glowCenter=if(dynamicAlbumColors)albumAccent.copy(alpha=.24f).compositeOver(CobreColors.Carvao) else Color(0xFF3A1D0E)
     val playPress=remember{MutableInteractionSource()}
@@ -232,6 +229,10 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
                     Text(source,color=CobreColors.Pedra,fontFamily=CobreMono,fontWeight=FontWeight.Medium,fontSize=10.sp,letterSpacing=.06.em,modifier=Modifier.padding(top=2.dp))
                 }
                 IconButton(onClick=onQueue){Icon(Icons.Default.QueueMusic,"Abrir fila",tint=albumAccent)}
+            }
+            if (hasDesktopGrant && desktopOrigin.isNotBlank()) {
+                DesktopRemoteEntry(desktopAccount, desktopOrigin, Modifier.padding(horizontal = 26.dp),
+                    accent = albumAccent, trackId = desktopTrackId, onTrackSent = onTrackSentToDesktop)
             }
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),horizontalAlignment=Alignment.CenterHorizontally){
                 Spacer(Modifier.height(14.dp))
@@ -306,9 +307,6 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
             Row(Modifier.fillMaxWidth().padding(horizontal=14.dp,vertical=6.dp),horizontalArrangement=Arrangement.SpaceAround,verticalAlignment=Alignment.CenterVertically){
                 PlayerTrayItem(Icons.Default.MusicNote,"Letra","Abrir letra",false,albumAccent,::requestLyrics)
                 PlayerTrayItem(Icons.Default.Album,"Vinil",if(vinylEnabled)"Mostrar capa do álbum" else "Mostrar vinil",vinylEnabled,albumAccent){onVinylToggle(!vinylEnabled)}
-                if(hasDesktopGrant && desktopOrigin.isNotBlank()) IconButton(onClick = { showDesktopControls = true }) {
-                    Icon(Icons.Default.Computer, "Controlar computador", tint = albumAccent)
-                }
                 Box{
                     PlayerTrayItem(Icons.Default.MoreHoriz,"Mais","Mais ações da faixa",false,albumAccent){moreActionsExpanded=true}
                     DropdownMenu(expanded=moreActionsExpanded,onDismissRequest={moreActionsExpanded=false}){
@@ -330,15 +328,6 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
         }
         if(showLyrics)LyricsScreen(current,lyrics,lyricsLoading,s.positionMs,s.durationMs,s.playing,albumAccent,player::seekTo,player::previous,player::toggle,player::next,progressStyle,{showLyrics=false})
     }
-    if (showDesktopControls) DesktopControlsDialog(desktopAccount, desktopOrigin, desktopTrackId,
-        onSend = { showDesktopControls = false; confirmDesktopPlayback = true }, onClose = { showDesktopControls = false })
-    if(confirmDesktopPlayback&&desktopTrackId!=null)AlertDialog(
-        onDismissRequest={confirmDesktopPlayback=false},
-        title={Text("Tocar no Cobre Desktop?")},
-        text={Text("O computador vai tocar esta faixa e substituir a fila atual dele. O celular será pausado quando o Desktop aceitar o comando.",color=Mu)},
-        confirmButton={TextButton(onClick={confirmDesktopPlayback=false;onPlayOnDesktop(desktopTrackId)}){Text("Tocar no computador",color=MaterialTheme.colorScheme.primary)}},
-        dismissButton={TextButton(onClick={confirmDesktopPlayback=false}){Text("Cancelar",color=Mu)}},
-    )
     if(showPlaylistDialog&&current!=null)AlertDialog(
         onDismissRequest={showPlaylistDialog=false},
         title={Text("Adicionar à playlist")},

@@ -377,17 +377,10 @@ class MainActivity:ComponentActivity(){
     LaunchedEffect(desktopUnavailable, settings.desktopUrl) {
         if (desktopUnavailable) { delay(12_000); desktopRefreshKey++ }
     }
+    val desktopOrigin = settings.desktopUrl.orEmpty()
+    val hasDesktopGrant = accountRepo.desktopGrantId() != null
     Column(Modifier.fillMaxSize().background(Bg).statusBarsPadding()){
-         if(fullPlayer&&playback.hasItem) PlayerPage(playback,player,settings.desktopUrl.orEmpty(),accountRepo.desktopGrantId()!=null,settings.vinylPlayer,settings.dynamicAlbumColors,coverArtwork,accountRepo.currentDesktopGrantToken(),settings::saveVinylPlayer,{fullPlayer=false},{queueOpenedFromPlayer=true;fullPlayer=false;navigateTo(Page.Queue,false)},{trackId->
-            scope.launch {
-                runCatching { accountRepo.sendDesktopCommand(settings.desktopUrl.orEmpty(),"play",trackId.toDouble()) }
-                    .onSuccess {
-                        if(playback.playing)player.toggle()
-                        Toast.makeText(context,"Faixa enviada ao Cobre Desktop.",Toast.LENGTH_SHORT).show()
-                    }
-                    .onFailure { Toast.makeText(context,it.message?:"Não foi possível enviar a faixa ao Desktop.",Toast.LENGTH_LONG).show() }
-            }
-        },{track->coverSearchAlbum=Album(track.albumArtist.ifBlank{track.artist},track.album,track.year,listOf(track))},collections,{selectedAlbum->albumInfoAlbum=selectedAlbum},settings.progressStyle,settings::saveProgressStyle)
+         if(fullPlayer&&playback.hasItem) PlayerPage(playback,player,accountRepo,desktopOrigin,hasDesktopGrant,settings.vinylPlayer,settings.dynamicAlbumColors,coverArtwork,accountRepo.currentDesktopGrantToken(),settings::saveVinylPlayer,{fullPlayer=false},{queueOpenedFromPlayer=true;fullPlayer=false;navigateTo(Page.Queue,false)},{player.pause()},{track->coverSearchAlbum=Album(track.albumArtist.ifBlank{track.artist},track.album,track.year,listOf(track))},collections,{selectedAlbum->albumInfoAlbum=selectedAlbum},settings.progressStyle,settings::saveProgressStyle)
         else {
             Header(page,search,query,{query=it},{search=!search;query="";tab=LibraryTab.Tracks;album=null;artist=null},{queueOpenedFromPlayer=false;navigateTo(Page.Queue,false)},{navigateTo(Page.Collections,false)},{granted=ContextCompat.checkSelfPermission(context,permission)==PackageManager.PERMISSION_GRANTED;localRefreshKey++;desktopRefreshKey++})
             if(activeBatchLabel!=null||batchResult!=null){
@@ -493,6 +486,9 @@ class MainActivity:ComponentActivity(){
                 }
             }
             if(playback.hasItem) MiniPlayer(playback,player){fullPlayer=true}
+            else if (page == Page.Library && !search && hasDesktopGrant && desktopOrigin.isNotBlank()) {
+                DesktopRemoteEntry(accountRepo, desktopOrigin, Modifier.padding(horizontal = 18.dp, vertical = 5.dp))
+            }
             CobreBottomBar(listOf(
                 CobreNavItem("Início",Icons.Default.Album,page==Page.Library&&!search||page==Page.Queue||page==Page.Collections){queueOpenedFromPlayer=false;navigateTo(Page.Library,false);query=""},
                 CobreNavItem("Buscar",Icons.Default.Search,page==Page.Library&&search){navigateTo(Page.Library,true);query="";tab=LibraryTab.Tracks;album=null;artist=null},
