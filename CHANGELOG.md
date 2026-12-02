@@ -1,5 +1,9 @@
 # Histórico de versões — Cobre Mobile
 
+## 0.49.0-rc.7 — formatos locais e streaming
+
+- Inclui o decodificador de áudio em quatro arquiteturas Android e as mudanças de compatibilidade da rc.6.
+
 ## 0.49.0-rc.6 — compatibilidade de áudio
 
 - Preparação local em FLAC para ALAC, AIFF, APE, WavPack, WMA, DSD e outros formatos indexados. Com o Desktop 3.20.3, streaming e download também podem usar FLAC compatível.
