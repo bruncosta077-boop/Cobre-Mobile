@@ -1,5 +1,10 @@
 # Histórico de versões — Cobre Mobile
 
+## 0.51.0 — controle pelo Cobre Desktop
+
+- Com a mesma Conta Cobre, **Conexões** no Desktop mostra a faixa atual do celular e controla reprodução, pausa e troca de faixa.
+- O controle acompanha a sessão de mídia do Android, inclusive durante a reprodução em segundo plano. Requer Cobre Desktop 3.24.0 e Server 1.7.0.
+
 ## 0.50.1 — controle do computador e menu dos álbuns
 
 - O atalho **Computador** no cabeçalho do player mostra a faixa e o estado da reprodução no PC pareado. Sem fila no celular, o atalho aparece na biblioteca.

@@ -179,6 +179,10 @@ class CobreIdRepository(context: Context) {
         desktopHttpWithGrantRefresh(origin, "/v1/commands", "POST", body)
     }
 
+    internal suspend fun exchangeConnectPlayback(body: JSONObject): JSONObject = withContext(Dispatchers.IO) {
+        requestBlocking("/v1/connect/receiver", "POST", body)
+    }
+
     suspend fun readDesktopNowPlaying(origin: String): JSONObject = withContext(Dispatchers.IO) {
         if (desktopGrantId() == null) throw CobreIdException("Autorize primeiro este celular na aba Cobre ID.")
         desktopHttpWithGrantRefresh(origin, "/v1/now-playing", "GET", null)

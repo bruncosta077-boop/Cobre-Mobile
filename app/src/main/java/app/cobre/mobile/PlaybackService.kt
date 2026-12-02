@@ -291,6 +291,13 @@ class PlaybackService : MediaSessionService() {
             .setCallback(sessionCallback)
             .setMediaButtonPreferences(mediaButtons())
             .build()
+        serviceScope.launch(Dispatchers.Main) {
+            receiveConnectPlayback(
+                player = { player },
+                account = { if (account.hasSavedSession) account.serverUrl to account.savedEmail else null },
+                exchange = account::exchangeConnectPlayback,
+            )
+        }
         serviceScope.launch { runCatching { collections.load() } }
         serviceScope.launch(Dispatchers.Main) { collections.favoritesVersion.collect { refreshMediaButtons() } }
         grantRefreshJob = serviceScope.launch {

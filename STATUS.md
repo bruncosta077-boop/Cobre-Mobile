@@ -1,5 +1,9 @@
 # Cobre Mobile — status
 
+## 0.51.0
+
+- O serviço de reprodução recebe comandos de transporte do Connect e confirma o resultado ao Server. A troca de faixa respeita a fila, a repetição e o modo aleatório do player.
+
 ## 0.50.1
 
 - Controle do Desktop pelo player e pela biblioteca quando o celular está sem fila. A leitura do estado pausa quando o aplicativo sai do primeiro plano.
