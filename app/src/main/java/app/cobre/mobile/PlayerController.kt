@@ -94,7 +94,7 @@ class PlayerController(context: Context) {
         }
         val index = player.currentMediaItemIndex.takeIf { it >= 0 } ?: 0
         val current = queue.getOrNull(index); val metadata = player.mediaMetadata
-        val duration = player.duration.let { if (it == C.TIME_UNSET || it < 0) 0 else it }
+        val duration = player.duration.takeIf { it > 0 } ?: current?.durationMs?.coerceAtLeast(0L) ?: 0L
         val audioFormat = player.currentTracks.groups.asSequence()
             .filter { it.type == C.TRACK_TYPE_AUDIO }
             .flatMap { group -> (0 until group.length).asSequence().filter(group::isTrackSelected).map(group::getTrackFormat) }
@@ -231,7 +231,14 @@ class PlayerController(context: Context) {
     fun toggle() { controller?.let { if (it.isPlaying) it.pause() else { if (it.playbackState == Player.STATE_IDLE && it.mediaItemCount > 0) it.prepare(); it.play() } } }
     fun next() { controller?.seekToNextMediaItem() }
     fun previous() { controller?.let { if (it.currentPosition > 3_000L) it.seekTo(0) else it.seekToPreviousMediaItem() } }
-    fun seekTo(positionMs: Long) { controller?.seekTo(positionMs) }
+    fun seekTo(positionMs: Long) {
+        val player = controller ?: return
+        if (!player.isCurrentMediaItemSeekable) return
+        val duration = player.duration.takeIf { it > 0 } ?: mutableState.value.durationMs
+        if (duration <= 0) return
+        player.seekTo(positionMs.coerceIn(0L, duration))
+        sync(player)
+    }
     fun refreshPosition() { controller?.let(::sync) }
     fun toggleShuffle() { controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled; sync(it, forceSave = true) } }
     fun cycleRepeat() { controller?.let { it.repeatMode = when (it.repeatMode) { Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL; Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE; else -> Player.REPEAT_MODE_OFF }; sync(it, forceSave = true) } }

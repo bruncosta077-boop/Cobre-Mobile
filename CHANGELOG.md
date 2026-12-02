@@ -1,5 +1,9 @@
 # Histórico de versões — Cobre Mobile
 
+## 0.49.0-rc.5 — posição da faixa
+
+- O player usa a duração da biblioteca enquanto aguarda o áudio e atualiza o indicador após avançar ou voltar. MP3 sem índice podem ganhar um índice durante a leitura. Faixas sem suporte a avanço mantêm a posição.
+
 ## 0.49.0-rc.4 — faixas da biblioteca
 
 - Mantém arquivos distintos da mesma origem mesmo com tags iguais. Compara títulos em outros alfabetos e o número do disco ao unir bibliotecas.

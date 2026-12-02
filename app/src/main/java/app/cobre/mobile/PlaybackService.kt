@@ -16,6 +16,8 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.TransferListener
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.mp3.Mp3Extractor
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
@@ -212,7 +214,11 @@ class PlaybackService : MediaSessionService() {
             .putBoolean("bass_available", false).putBoolean("virtualizer_available", false).apply()
         updateGrantHeader(cobreHttpFactory)
         val dataSourceFactory = DefaultDataSource.Factory(this, cobreHttpFactory).setTransferListener(streamTransfers)
-        val player = ExoPlayer.Builder(this).setRenderersFactory(SpectrumRenderersFactory(this)).setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+        val player = ExoPlayer.Builder(this).setRenderersFactory(SpectrumRenderersFactory(this)).setMediaSourceFactory(DefaultMediaSourceFactory(
+                dataSourceFactory,
+                DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true)
+                    .setMp3ExtractorFlags(Mp3Extractor.FLAG_ENABLE_INDEX_SEEKING)
+            ))
             .setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
                 /* handleAudioFocus = */ true,
