@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -15,6 +17,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -47,6 +51,7 @@ internal fun DesktopRemoteEntry(
     accent: Color = MaterialTheme.colorScheme.primary,
     trackId: Int? = null,
     onTrackSent: () -> Unit = {},
+    iconOnly: Boolean = false,
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val scope = rememberCoroutineScope()
@@ -132,14 +137,24 @@ internal fun DesktopRemoteEntry(
     val statusColor = if (playing) CobreColors.Patina else CobreColors.Pedra
     val shape = RoundedCornerShape(12.dp)
 
-    Row(
+    val openControls: () -> Unit = {
+        expanded = true
+        commandError = null
+        refreshRequests.trySend(Unit)
+    }
+    if (iconOnly) {
+        IconButton(onClick = openControls, modifier = modifier) {
+            Box {
+                Icon(Icons.Outlined.Computer, "Controle do computador. $status", Modifier.size(23.dp), tint = accent)
+                if (playing) Box(Modifier.align(Alignment.TopEnd).offset(x = 1.dp, y = (-1).dp)
+                    .size(6.dp).background(statusColor, CircleShape))
+            }
+        }
+    } else Row(
         modifier.fillMaxWidth().heightIn(min = 50.dp).clip(shape)
             .background(CobreColors.Elevado.copy(alpha = .66f)).border(1.dp, CobreColors.Linha, shape)
-            .clickable(onClickLabel = "Controlar reprodução no computador") {
-                expanded = true
-                commandError = null
-                refreshRequests.trySend(Unit)
-            }.padding(horizontal = 13.dp, vertical = 6.dp),
+            .clickable(onClickLabel = "Controlar reprodução no computador", onClick = openControls)
+            .padding(horizontal = 13.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -165,12 +180,12 @@ internal fun DesktopRemoteEntry(
             var volume by remember { mutableStateOf<Float?>(null) }
             val controlsEnabled = current != null && !busy
             Column(
-                Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 20.dp),
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp).padding(bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Icon(Icons.Outlined.Computer, null, Modifier.size(23.dp), tint = accent)
-                    Text("Controle do computador", style = MaterialTheme.typography.titleLarge, fontFamily = CobreDisplay)
+                    Text("Controle do computador", style = MaterialTheme.typography.titleMedium, fontFamily = CobreDisplay)
                 }
                 if (title.isBlank()) {
                     Text(if (current != null) "Nada tocando no computador" else status,
@@ -186,11 +201,12 @@ internal fun DesktopRemoteEntry(
                 if (current != null) {
                     if (current.duration > 0f) {
                         val position = (seek ?: current.position).coerceIn(0f, current.duration)
-                        Slider(value = position, valueRange = 0f..current.duration, enabled = controlsEnabled,
+                        MinimalPlayerSlider(value = position, valueRange = 0f..current.duration, enabled = controlsEnabled,
+                            modifier = Modifier.semantics { contentDescription = "Posição no computador" }, color = accent,
                             onValueChange = { seek = it }, onValueChangeFinished = {
                                 seek?.let { command("seek", it.toDouble()) }
                                 seek = null
-                            }, colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent))
+                            })
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(time((position * 1000).toLong()), color = CobreColors.Pedra, style = MaterialTheme.typography.labelSmall)
                             Text(time((current.duration * 1000).toLong()), color = CobreColors.Pedra, style = MaterialTheme.typography.labelSmall)
@@ -215,11 +231,12 @@ internal fun DesktopRemoteEntry(
                         val shownVolume = volume ?: deviceVolume
                         Text("Volume do computador · ${shownVolume.toInt()}%", color = CobreColors.Pedra,
                             style = MaterialTheme.typography.labelMedium)
-                        Slider(value = shownVolume, valueRange = 0f..100f, enabled = controlsEnabled,
+                        MinimalPlayerSlider(value = shownVolume, valueRange = 0f..100f, enabled = controlsEnabled,
+                            modifier = Modifier.semantics { contentDescription = "Volume do computador" }, color = accent,
                             onValueChange = { volume = it }, onValueChangeFinished = {
                                 volume?.let { command("volume", it.toDouble()) }
                                 volume = null
-                            }, colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent))
+                            })
                     }
                 }
                 commandError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }

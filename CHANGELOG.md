@@ -1,5 +1,10 @@
 # Histórico de versões — Cobre Mobile
 
+## 0.51.1 — player e menu do álbum
+
+- O controle do computador fica num ícone no cabeçalho. A faixa remota e os controles aparecem ao abrir o painel. Um ponto discreto no ícone indica quando o computador está tocando. O painel usa as mesmas barras finas do player.
+- **Corrigir metadados** segue o alinhamento das outras ações no menu que abre ao segurar a capa.
+
 ## 0.51.0 — controle pelo Cobre Desktop
 
 - Com a mesma Conta Cobre, **Conexões** no Desktop mostra a faixa atual do celular e controla reprodução, pausa e troca de faixa.

@@ -1,5 +1,9 @@
 # Cobre Mobile — status
 
+## 0.51.1
+
+- Ícone do computador integrado ao cabeçalho e ação de metadados alinhada ao menu da capa.
+
 ## 0.51.0
 
 - O serviço de reprodução recebe comandos de transporte do Connect e confirma o resultado ao Server. A troca de faixa respeita a fila, a repetição e o modo aleatório do player.

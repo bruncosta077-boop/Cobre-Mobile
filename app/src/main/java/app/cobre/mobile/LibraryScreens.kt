@@ -227,7 +227,6 @@ internal fun selectLibrarySource(tracks:List<Track>,source:LibrarySource):List<T
 private fun AlbumRepairMenuItem(onRepair: () -> Unit) {
     DropdownMenuItem(
         text = { Text("Corrigir metadados") },
-        leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
         onClick = onRepair,
     )
 }

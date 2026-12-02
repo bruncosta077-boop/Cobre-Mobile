@@ -117,13 +117,14 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 }
 
 /** Slider fino do volume: trilho de 3 dp, parte cheia no destaque e botão de 10 dp. */
-@Composable private fun MinimalPlayerSlider(
+@Composable internal fun MinimalPlayerSlider(
     value:Float,
     valueRange:ClosedFloatingPointRange<Float>,
     color:Color,
     modifier:Modifier=Modifier,
     onValueChange:(Float)->Unit,
     onValueChangeFinished:(()->Unit)?=null,
+    enabled:Boolean=true,
 ){
     val change by rememberUpdatedState(onValueChange)
     val finished by rememberUpdatedState(onValueChangeFinished)
@@ -131,13 +132,19 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
         modifier.fillMaxWidth().height(28.dp)
             .semantics {
                 progressBarRangeInfo=ProgressBarRangeInfo(value,valueRange)
-                setProgress { requested->change(requested.coerceIn(valueRange.start,valueRange.endInclusive));true }
+                if (enabled) setProgress { requested ->
+                    change(requested.coerceIn(valueRange.start,valueRange.endInclusive))
+                    finished?.invoke()
+                    true
+                }
             }
-            .pointerInput(valueRange.start,valueRange.endInclusive){
+            .pointerInput(enabled,valueRange.start,valueRange.endInclusive){
+                if (!enabled) return@pointerInput
                 val inset=6.dp.toPx()
                 detectTapGestures(onTap={change(positionAt(it.x,size.width.toFloat(),inset,valueRange.start,valueRange.endInclusive));finished?.invoke()})
             }
-            .pointerInput(valueRange.start,valueRange.endInclusive){
+            .pointerInput(enabled,valueRange.start,valueRange.endInclusive){
+                if (!enabled) return@pointerInput
                 val inset=6.dp.toPx()
                 fun at(x:Float)=positionAt(x,size.width.toFloat(),inset,valueRange.start,valueRange.endInclusive)
                 detectHorizontalDragGestures(
@@ -155,8 +162,8 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
         val fraction=((value-valueRange.start)/(valueRange.endInclusive-valueRange.start).coerceAtLeast(.0001f)).coerceIn(0f,1f)
         val current=start+(end-start)*fraction
         drawLine(CobreColors.Trilho,Offset(start,y),Offset(end,y),strokeWidth=3.dp.toPx(),cap=StrokeCap.Round)
-        if(current>start)drawLine(color,Offset(start,y),Offset(current,y),strokeWidth=3.dp.toPx(),cap=StrokeCap.Round)
-        drawCircle(CobreColors.Brilho,radius=5.dp.toPx(),center=Offset(current,y))
+        if(current>start)drawLine(color.copy(alpha=if(enabled)1f else .4f),Offset(start,y),Offset(current,y),strokeWidth=3.dp.toPx(),cap=StrokeCap.Round)
+        drawCircle(CobreColors.Brilho.copy(alpha=if(enabled)1f else .4f),radius=5.dp.toPx(),center=Offset(current,y))
     }
 }
 
@@ -209,6 +216,7 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
     LaunchedEffect(current?.uri,showLyrics){if(showLyrics)requestLyrics()}
     val desktopRepository=remember{DesktopLibraryRepository()}
     val desktopTrackId=current?.let{desktopRepository.desktopTrackIdForRemotePlayback(it,desktopOrigin)}
+    val showDesktopButton = hasDesktopGrant && desktopOrigin.isNotBlank()
     val preparation by AudioPreparationStatus.state.collectAsState()
     val source=if(current?.uri?.path?.startsWith("/v1/tracks/")==true||current?.uri?.path?.startsWith("/stream/")==true)"COMPUTADOR · REDE LOCAL" else "BIBLIOTECA DO CELULAR"
     val glowCenter=if(dynamicAlbumColors)albumAccent.copy(alpha=.24f).compositeOver(CobreColors.Carvao) else Color(0xFF3A1D0E)
@@ -224,15 +232,17 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
         if(!showLyrics)Column(Modifier.fillMaxSize()){
             Row(Modifier.fillMaxWidth().height(58.dp).padding(horizontal=10.dp),verticalAlignment=Alignment.CenterVertically){
                 IconButton(onClick=onClose){Icon(Icons.Default.KeyboardArrowDown,"Minimizar player",tint=CobreColors.Creme)}
+                if (showDesktopButton) Spacer(Modifier.width(48.dp))
                 Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally){
                     Text("TOCANDO AGORA",color=CobreColors.Brilho,fontFamily=CobreMono,fontWeight=FontWeight.Medium,fontSize=10.sp,letterSpacing=.16.em)
-                    Text(source,color=CobreColors.Pedra,fontFamily=CobreMono,fontWeight=FontWeight.Medium,fontSize=10.sp,letterSpacing=.06.em,modifier=Modifier.padding(top=2.dp))
+                    Text(source,color=CobreColors.Pedra,fontFamily=CobreMono,fontWeight=FontWeight.Medium,fontSize=10.sp,letterSpacing=.06.em,
+                        maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.padding(top=2.dp))
                 }
+                if (showDesktopButton) DesktopRemoteEntry(
+                    desktopAccount, desktopOrigin, Modifier.size(48.dp), accent = albumAccent,
+                    trackId = desktopTrackId, onTrackSent = onTrackSentToDesktop, iconOnly = true,
+                )
                 IconButton(onClick=onQueue){Icon(Icons.Default.QueueMusic,"Abrir fila",tint=albumAccent)}
-            }
-            if (hasDesktopGrant && desktopOrigin.isNotBlank()) {
-                DesktopRemoteEntry(desktopAccount, desktopOrigin, Modifier.padding(horizontal = 26.dp),
-                    accent = albumAccent, trackId = desktopTrackId, onTrackSent = onTrackSentToDesktop)
             }
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),horizontalAlignment=Alignment.CenterHorizontally){
                 Spacer(Modifier.height(14.dp))
