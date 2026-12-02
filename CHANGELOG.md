@@ -1,5 +1,10 @@
 # Histórico de versões — Cobre Mobile
 
+## 0.49.0-rc.6 — compatibilidade de áudio
+
+- Preparação local em FLAC para ALAC, AIFF, APE, WavPack, WMA, DSD e outros formatos indexados. Com o Desktop 3.20.3, streaming e download também podem usar FLAC compatível.
+- Decodificador FFmpeg n8.1.4, LGPL 2.1 ou posterior. Fontes e instruções em scripts/build-android-audio.sh.
+
 ## 0.49.0-rc.5 — posição da faixa
 
 - O player usa a duração da biblioteca enquanto aguarda o áudio e atualiza o indicador após avançar ou voltar. MP3 sem índice podem ganhar um índice durante a leitura. Faixas sem suporte a avanço mantêm a posição.

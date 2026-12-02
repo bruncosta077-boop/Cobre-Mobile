@@ -81,8 +81,9 @@ class OfflineTrackStore(context: Context) {
         val connection = (URL(uri.toString()).openConnection() as HttpURLConnection).apply {
             instanceFollowRedirects = false
             connectTimeout = 8_000
-            readTimeout = 20_000
+            readTimeout = 120_000
             requestMethod = "GET"
+            setRequestProperty("X-Cobre-Audio", "android")
             setRequestProperty("Accept", "audio/*, application/octet-stream")
             setRequestProperty("Cache-Control", "no-store")
             setRequestProperty("Authorization", "Bearer $grantToken")

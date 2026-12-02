@@ -5,13 +5,14 @@ plugins {
 }
 android {
     namespace = "app.cobre.mobile"
+    packaging.jniLibs.useLegacyPackaging = true
     compileSdk = 36
     defaultConfig {
         applicationId = "app.cobre.mobile"
         minSdk = 29          // loadThumbnail() e MediaStore moderno; ver STATUS.md
         targetSdk = 36
-        versionCode = 57
-        versionName = "0.49.0-rc.5"
+        versionCode = 58
+        versionName = "0.49.0-rc.6"
     }
     flavorDimensions += "distribution"
     productFlavors {

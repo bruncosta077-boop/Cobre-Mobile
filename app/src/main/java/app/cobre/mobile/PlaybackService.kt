@@ -206,16 +206,19 @@ class PlaybackService : MediaSessionService() {
     @androidx.annotation.OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
-        val cobreHttpFactory = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(false)
+        val cobreHttpFactory = DefaultHttpDataSource.Factory().setReadTimeoutMs(120_000).setAllowCrossProtocolRedirects(false)
         httpFactory = cobreHttpFactory
         grantSecretPrefs.registerOnSharedPreferenceChangeListener(grantSecretListener)
         audioPrefs.registerOnSharedPreferenceChangeListener(audioPrefsListener)
         audioPrefs.edit().putInt("audio_session_id", 0).putBoolean("audio_session_ready", false).putBoolean("eq_available", false)
             .putBoolean("bass_available", false).putBoolean("virtualizer_available", false).apply()
         updateGrantHeader(cobreHttpFactory)
+        val compatibleAudio = CompatibleAudio(this)
         val dataSourceFactory = DefaultDataSource.Factory(this, cobreHttpFactory).setTransferListener(streamTransfers)
         val player = ExoPlayer.Builder(this).setRenderersFactory(SpectrumRenderersFactory(this)).setMediaSourceFactory(DefaultMediaSourceFactory(
-                dataSourceFactory,
+                androidx.media3.datasource.ResolvingDataSource.Factory(dataSourceFactory) { spec ->
+                    spec.withUri(compatibleAudio.resolve(spec.uri))
+                },
                 DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true)
                     .setMp3ExtractorFlags(Mp3Extractor.FLAG_ENABLE_INDEX_SEEKING)
             ))
@@ -270,7 +273,7 @@ class PlaybackService : MediaSessionService() {
 
     private fun updateGrantHeader(factory: DefaultHttpDataSource.Factory?) {
         val token = CobreIdRepository(applicationContext).currentDesktopGrantToken()
-        factory?.setDefaultRequestProperties(if (token.isNullOrBlank()) emptyMap() else mapOf("Authorization" to "Bearer $token"))
+        factory?.setDefaultRequestProperties(if (token.isNullOrBlank()) emptyMap() else mapOf("X-Cobre-Audio" to "android", "Authorization" to "Bearer $token"))
     }
 
     private fun configureEqualizer(audioSessionId: Int) {

@@ -16,10 +16,33 @@ permissions:
   contents: read
 
 jobs:
+  codecs:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        abi: [arm64-v8a, armeabi-v7a, x86, x86_64]
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash scripts/build-android-audio.sh "${{ matrix.abi }}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: codec-${{ matrix.abi }}
+          path: app/src/main/jniLibs/${{ matrix.abi }}/libcobrecodec.so
+
   build:
+    needs: codecs
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: codec-*
+          path: codec-build
+      - run: |
+          for abi in arm64-v8a armeabi-v7a x86 x86_64; do
+            install -Dm755 "codec-build/codec-$abi/libcobrecodec.so" "app/src/main/jniLibs/$abi/libcobrecodec.so"
+          done
 
       - uses: actions/setup-java@v6
         with:
