@@ -72,7 +72,7 @@ class LibraryCollections private constructor(context: Context) {
                     rows.forEach rowLoop@{(stored,timestamp)->
                         if(stored.uri.scheme!="http")return@rowLoop
                         val remote=match(stored)?:return@rowLoop
-                        val replacement = stored.copy(uri = remote.uri, desktopHostId = remote.desktopHostId)
+                        val replacement = stored.withRemoteSource(remote)
                         if(stored==replacement)return@rowLoop
                         val replacementUri=safeStoredTrackUri(replacement.uri)
                         val existingTime=db.query(table,arrayOf(timeColumn),"uri = ?",arrayOf(replacementUri),null,null,null).use{if(it.moveToFirst())it.getLong(0)else 0L}
@@ -84,7 +84,7 @@ class LibraryCollections private constructor(context: Context) {
                 playlistRows.forEach playlistLoop@{(playlistId,position,stored)->
                     if(stored.uri.scheme!="http")return@playlistLoop
                     val remote=match(stored)?:return@playlistLoop
-                    val replacement = stored.copy(uri = remote.uri, desktopHostId = remote.desktopHostId)
+                    val replacement = stored.withRemoteSource(remote)
                     if(stored==replacement)return@playlistLoop
                     db.update("playlist_tracks",trackValues(replacement),"playlist_id = ? AND position = ?",arrayOf(playlistId.toString(),position.toString()))
                 }
@@ -167,7 +167,7 @@ class LibraryCollections private constructor(context: Context) {
     }
 
     companion object {
-        private val TRACK_COLUMNS = arrayOf("uri", "media_id", "title", "artist", "album_artist", "album", "track_number", "disc_number", "duration_ms", "year", "desktop_host_id", "source_uri")
+        private val TRACK_COLUMNS = arrayOf("uri", "media_id", "title", "artist", "album_artist", "album", "track_number", "disc_number", "duration_ms", "year", "desktop_host_id", "source_uri", "album_edition_id", "folder_key")
         @Volatile private var instance: LibraryCollections? = null
 
         /** Instância única do processo, compartilhada entre a interface e o PlaybackService. */
@@ -285,6 +285,7 @@ class LibraryCollections private constructor(context: Context) {
         put("track_number", track.trackNumber); put("disc_number", track.discNumber)
         put("duration_ms", track.durationMs); put("year", track.year)
         put("desktop_host_id", track.desktopHostId); put("source_uri", track.sourceUri?.trackAddress())
+        put("album_edition_id", track.albumEditionId); put("folder_key", track.folderKey)
     }
 
     private fun android.database.Cursor.toTrack() = Track(
@@ -295,11 +296,13 @@ class LibraryCollections private constructor(context: Context) {
         durationMs = getLong(getColumnIndexOrThrow("duration_ms")), year = getInt(getColumnIndexOrThrow("year")),
         sourceUri = getString(getColumnIndexOrThrow("source_uri"))?.let(Uri::parse),
         desktopHostId = getString(getColumnIndexOrThrow("desktop_host_id")),
+        albumEditionId = getString(getColumnIndexOrThrow("album_edition_id")),
+        folderKey = getString(getColumnIndexOrThrow("folder_key")),
     )
 
-    private class CollectionsDatabase(context: Context) : SQLiteOpenHelper(context, "cobre-mobile-library.db", null, 5) {
+    private class CollectionsDatabase(context: Context) : SQLiteOpenHelper(context, "cobre-mobile-library.db", null, 6) {
         override fun onCreate(db: SQLiteDatabase) {
-            val trackFields = "uri TEXT NOT NULL, media_id INTEGER NOT NULL, title TEXT NOT NULL, artist TEXT NOT NULL, album_artist TEXT NOT NULL, album TEXT NOT NULL, track_number INTEGER NOT NULL, disc_number INTEGER NOT NULL, duration_ms INTEGER NOT NULL, year INTEGER NOT NULL, desktop_host_id TEXT, source_uri TEXT"
+            val trackFields = "uri TEXT NOT NULL, media_id INTEGER NOT NULL, title TEXT NOT NULL, artist TEXT NOT NULL, album_artist TEXT NOT NULL, album TEXT NOT NULL, track_number INTEGER NOT NULL, disc_number INTEGER NOT NULL, duration_ms INTEGER NOT NULL, year INTEGER NOT NULL, desktop_host_id TEXT, source_uri TEXT, album_edition_id TEXT, folder_key TEXT"
             db.execSQL("CREATE TABLE favorites ($trackFields, saved_at INTEGER NOT NULL, PRIMARY KEY(uri))")
             db.execSQL("CREATE TABLE history ($trackFields, played_at INTEGER NOT NULL, PRIMARY KEY(uri))")
             db.execSQL("CREATE TABLE playlists (_id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL COLLATE NOCASE UNIQUE, created_at INTEGER NOT NULL)")
@@ -318,6 +321,10 @@ class LibraryCollections private constructor(context: Context) {
             if (oldVersion < 5) for (table in listOf("favorites", "history", "playlist_tracks")) {
                 db.execSQL("ALTER TABLE $table ADD COLUMN desktop_host_id TEXT")
                 db.execSQL("ALTER TABLE $table ADD COLUMN source_uri TEXT")
+            }
+            if (oldVersion < 6) for (table in listOf("favorites", "history", "playlist_tracks")) {
+                db.execSQL("ALTER TABLE $table ADD COLUMN album_edition_id TEXT")
+                db.execSQL("ALTER TABLE $table ADD COLUMN folder_key TEXT")
             }
         }
 

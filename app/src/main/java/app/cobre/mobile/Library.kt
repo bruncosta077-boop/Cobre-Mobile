@@ -17,6 +17,7 @@ data class Track(
     val desktopHostId: String? = null,
     val displayName: String = "",
     val folderKey: String? = null,
+    val albumEditionId: String? = null,
 )
 private val versionedStream = Regex("/v1/tracks/(\\d+)/stream")
 internal fun Uri.desktopStreamId(): Int? = if (scheme == "http" && userInfo == null && query == null && fragment == null &&
@@ -35,8 +36,32 @@ internal fun legacyTrackMatches(saved: Track, current: Track): Boolean =
         (saved.discNumber == 0 || current.discNumber == 0 || saved.discNumber == current.discNumber) &&
         (saved.durationMs <= 0 || current.durationMs <= 0 || kotlin.math.abs(saved.durationMs - current.durationMs) <= 3_000)
 
+internal fun Track.withRemoteSource(remote: Track): Track = copy(
+    uri = remote.uri,
+    desktopHostId = remote.desktopHostId,
+    albumEditionId = remote.albumEditionId ?: albumEditionId,
+    albumArtist = if (albumArtist.isBlank() || albumArtist == artist) remote.albumArtist else albumArtist,
+    discNumber = discNumber.takeIf { it > 0 } ?: remote.discNumber,
+)
+
+private val discFolder = Regex("^(?:cd|disc|disk|disco|volume)[ _.-]*0*([0-9]{1,3})$", RegexOption.IGNORE_CASE)
+private fun discNumberFromFolder(folder: String) =
+    discFolder.matchEntire(folder.trimEnd('/').substringAfterLast('/').substringAfter(':'))?.groupValues?.get(1)?.toIntOrNull() ?: 0
+internal val catalogEditionId = Regex("[a-f0-9]{64}")
+
+internal fun Track.albumGroupKey(): String {
+    val source = sourceUri ?: uri
+    val titleKey = albumArtist.trim().lowercase() + "\u0000" + album.trim().lowercase()
+    if (source.scheme == "http" || source.scheme == "https") {
+        return listOf(titleKey, "desktop", desktopHostId ?: source.authority.orEmpty(), albumEditionId.orEmpty()).joinToString("\u0000")
+    }
+    val folder = folderKey.orEmpty().trimEnd('/')
+    val editionFolder = if ('/' in folder && discNumberFromFolder(folder) > 0) folder.substringBeforeLast('/') else folder
+    return titleKey + "\u0000local\u0000" + editionFolder.lowercase()
+}
+
 data class Album(val artist: String, val title: String, val year: Int, val tracks: List<Track>) {
-    val key: String get() = "${artist.lowercase()}|${title.lowercase()}"
+    val key: String get() = tracks.firstOrNull()?.albumGroupKey() ?: "${artist.lowercase()}|${title.lowercase()}"
 }
 data class Artist(val name: String, val albums: List<Album>, val tracks: List<Track>)
 
@@ -89,6 +114,8 @@ class LocalLibrary(private val context: Context) {
                 val id = cursor.getLong(idIndex)
                 if (folderUri != null) indexedPaths.add(cursor.getString(cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.RELATIVE_PATH)).orEmpty().trimEnd('/') + "/" + cursor.getString(nameIndex))
                 val rawTrack = cursor.getInt(trackIndex)
+                val folder = cursor.getString(folderIndex)?.trimEnd('/').orEmpty()
+                val disc = (rawTrack / 1000).takeIf { it > 0 } ?: discNumberFromFolder(folder)
                 val rawArtist = cursor.getString(artistIndex)
                 val rawAlbumArtist = if (albumArtistIndex >= 0) cursor.getString(albumArtistIndex) else null
                 items += Track(
@@ -96,10 +123,10 @@ class LocalLibrary(private val context: Context) {
                     value(cursor.getString(titleIndex), cursor.getString(nameIndex)?.substringBeforeLast('.') ?: "Faixa sem título"),
                     value(rawArtist, "Artista desconhecido"),
                     value(rawAlbumArtist, value(rawArtist, "Artista desconhecido")),
-                    value(cursor.getString(albumIndex), "Sem álbum"), rawTrack % 1000, rawTrack / 1000,
+                    value(cursor.getString(albumIndex), "Sem álbum"), rawTrack % 1000, disc,
                     cursor.getLong(durationIndex).coerceAtLeast(0), cursor.getInt(yearIndex).coerceAtLeast(0),
                     displayName = cursor.getString(nameIndex).orEmpty(),
-                    folderKey = cursor.getString(folderIndex)?.trimEnd('/')?.takeIf(String::isNotBlank)?.let {
+                    folderKey = folder.takeIf(String::isNotBlank)?.let {
                         "${cursor.getString(volumeIndex)}:$it"
                     },
                 )
@@ -132,18 +159,20 @@ class LocalLibrary(private val context: Context) {
                     val uri = DocumentsContract.buildDocumentUriUsingTree(tree, id)
                     val stableId = java.util.UUID.nameUUIDFromBytes(id.toByteArray()).mostSignificantBits.and(Long.MAX_VALUE).or(1L shl 62)
                     val folder = relative.substringBeforeLast('/', "").trimEnd('/')
-                    val artist = folder.substringBeforeLast('/', "").substringAfterLast('/').ifBlank { "Artista desconhecido" }
+                    val disc = discNumberFromFolder(folder)
+                    val albumFolder = if (disc > 0 && '/' in folder) folder.substringBeforeLast('/') else folder
+                    val artist = albumFolder.substringBeforeLast('/', "").substringAfterLast('/').ifBlank { "Artista desconhecido" }
                     tracks.add(Track(stableId, uri, name.substringBeforeLast('.'), artist, artist,
-                        folder.substringAfterLast('/').ifBlank { "Sem álbum" }, 0, 0, 0, 0, displayName = name,
+                        albumFolder.substringAfterLast('/').ifBlank { "Sem álbum" }, 0, disc, 0, 0, displayName = name,
                         folderKey = "${id.substringBefore(':').let { if (it == "primary") MediaStore.VOLUME_EXTERNAL_PRIMARY else it.lowercase() }}:$folder"))
                 }
             }
         }
     }
 
-    fun albums(tracks: List<Track>): List<Album> = tracks.groupBy { it.albumArtist.trim().lowercase() to it.album.trim().lowercase() }
+    fun albums(tracks: List<Track>): List<Album> = tracks.groupBy(Track::albumGroupKey)
         .map { (_, group) ->
-            val sorted = group.sortedWith(compareBy<Track>({ it.discNumber }, { it.trackNumber.takeIf { n -> n > 0 } ?: Int.MAX_VALUE }, { it.title.lowercase() }))
+            val sorted = group.sortedWith(compareBy<Track>({ it.discNumber.coerceAtLeast(1) }, { it.trackNumber.takeIf { n -> n > 0 } ?: Int.MAX_VALUE }, { it.title.lowercase() }))
             Album(sorted.first().albumArtist, sorted.first().album, sorted.map(Track::year).firstOrNull { it > 0 } ?: 0, sorted)
         }.sortedWith(compareBy({ it.artist.lowercase() }, { it.title.lowercase() }))
 

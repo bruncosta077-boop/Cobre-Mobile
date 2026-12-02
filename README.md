@@ -2,7 +2,7 @@
   <img src="assets/branding/cobre-logo.png" alt="Logo do Cobre" width="150">
   <h1>Cobre Mobile</h1>
   <p>Player Android integrado ao ecossistema Cobre</p>
-  <p><strong>Versão atual: 0.51.1</strong></p>
+  <p><strong>Versão atual: 0.52.0</strong></p>
 </div>
 
 O código do Cobre é proprietário e está disponível publicamente para inspeção. Consulte o [aviso de licença](LICENSE); componentes de terceiros mantêm suas próprias licenças.
@@ -15,7 +15,7 @@ Aplicativo Android do ecossistema Cobre. Interface escura com a paleta, o símbo
 
 O Cobre Mobile toca a biblioteca do celular ou do Desktop e oferece fila, downloads offline, modo vinil, letras e correção de metadados por álbum. [Baixe a versão mais recente](https://github.com/bruncosta077-boop/Cobre-Mobile/releases/latest).
 
-O Mobile configura os endereços Tailscale do Server e do Desktop no mesmo fluxo, na tela **Conexões → Conectar fora de casa pela VPN**. A lista de aparelhos também mostra a faixa atual enviada por uma TV conectada à conta Cobre ID. [Baixe o APK da versão 0.48.2-rc.1](https://github.com/bruncosta077-boop/Cobre-Mobile/releases/tag/mobile-v0.48.2-rc.1). Veja o [histórico completo](CHANGELOG.md).
+O Mobile configura os endereços Tailscale do Server e do Desktop no mesmo fluxo, na tela **Conexões → Conectar fora de casa pela VPN**. A lista de aparelhos também mostra a faixa atual enviada por uma TV conectada à conta Cobre ID. Veja o [histórico completo](CHANGELOG.md).
 
 ### Conexão fora de casa
 
@@ -30,7 +30,7 @@ O backup leva aparência, áudio, e-mail e endereços do Server/Desktop para out
 
 O backup do Android continua preservando as coleções locais. A versão 0.34 remove chaves antigas das URLs persistidas; a 0.35 associa novamente as faixas salvas às URLs atuais do catálogo do Desktop.
 
-As versões publicadas são pré-lançamentos para avaliação em aparelho.
+As versões com sufixo `-rc` são pré-lançamentos para avaliação em aparelho.
 
 O app verifica novas versões ao abrir e em **Configurações → Aplicativo**. Quando encontra uma atualização, baixa e valida o APK assinado e abre a instalação do Android; o sistema pede autorização para instalar e confirmação final. As notas da versão aparecem antes e depois da atualização.
 

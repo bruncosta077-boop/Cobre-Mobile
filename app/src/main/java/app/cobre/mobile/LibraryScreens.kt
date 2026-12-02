@@ -173,10 +173,22 @@ internal data class LibraryViews(val albums:List<Album>,val artists:List<Artist>
 internal fun selectLibrarySource(tracks:List<Track>,source:LibrarySource):List<Track>{
     val selected=when(source){LibrarySource.All->tracks;LibrarySource.Phone->tracks.filter{it.uri.scheme!="http"&&it.uri.scheme!="file"};LibrarySource.Desktop->tracks.filter{it.uri.scheme=="http"};LibrarySource.Downloaded->tracks.filter{it.uri.scheme=="file"}}
     if(source!=LibrarySource.All)return selected
-    return mergeCatalogSources(selected.distinctBy { it.uri }, { it.uri.scheme.orEmpty() }) { track ->
-        listOf(track.albumArtist.trim().lowercase(), track.album.trim().lowercase(),
-            track.artist.trim().lowercase(), track.title.trim().lowercase(),
-            track.discNumber.coerceAtLeast(1).toString(), track.trackNumber.toString())
+    val candidates = selected.distinctBy(Track::libraryIdentity)
+    val groupByTrack = candidates.associateWith(Track::albumGroupKey)
+    val songs = candidates.associateWith { track ->
+        CatalogSong(track.albumArtist, track.album, track.year, track.artist, track.title,
+            track.discNumber.coerceAtLeast(1), track.trackNumber, (track.durationMs + 500L) / 1000L).normalized()
+    }
+    val editionIds = HashMap<List<CatalogSong>, Int>()
+    val counterparts = candidates.groupBy { groupByTrack.getValue(it) }.mapValues { (_, albumTracks) ->
+        catalogAlbumSignature(albumTracks.map(songs::getValue))?.let { edition ->
+            editionIds.getOrPut(edition) { editionIds.size }
+        }
+    }
+    return mergeCatalogSources(candidates, { (it.sourceUri ?: it.uri).scheme.orEmpty() }) { track ->
+        val group = groupByTrack.getValue(track)
+        val counterpart = counterparts[group]
+        Triple(counterpart, if (counterpart == null) group else "", songs.getValue(track))
     }
 }
 

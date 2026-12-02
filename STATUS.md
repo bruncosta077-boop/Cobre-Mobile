@@ -1,5 +1,11 @@
 # Cobre Mobile — status
 
+## 0.52.0 — biblioteca por edição e disco
+
+- Coletâneas respeitam o artista do álbum, e discos múltiplos aparecem na ordem das faixas. Edições em pastas diferentes continuam separadas.
+- Na biblioteca combinada, cópias entre o celular e o computador são reunidas quando coincidem em ano, sequência, títulos e duração das faixas. Edições incompletas ou ambíguas permanecem disponíveis.
+- As informações novas são preservadas no catálogo salvo, nos downloads e na fila. Os bancos existentes são migrados sem apagar os downloads.
+
 ## 0.51.1
 
 - Ícone do computador integrado ao cabeçalho e ação de metadados alinhada ao menu da capa.

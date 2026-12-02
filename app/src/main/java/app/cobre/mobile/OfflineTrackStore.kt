@@ -44,16 +44,25 @@ class OfflineTrackStore(context: Context) {
 
     suspend fun bindExistingCopies(catalog: List<Track>) = operations.withLock {
         withContext(Dispatchers.IO) {
-            val byAddress = catalog.filter { it.desktopHostId != null }.associateBy { it.uri.trackAddress() }
-            if (byAddress.isEmpty()) return@withContext
+            val pairedTracks = catalog.filter { it.desktopHostId != null }
+            if (pairedTracks.isEmpty()) return@withContext
+            val byAddress = pairedTracks.associateBy { it.uri.trackAddress() }
+            val byIdentity = pairedTracks.associateBy(Track::libraryIdentity)
             val db = db.writableDatabase
             var changed = false
-            db.query("offline_tracks", OFFLINE_COLUMNS, "desktop_host_id IS NULL", null, null, null, null).use { rows ->
+            db.query("offline_tracks", OFFLINE_COLUMNS, null, null, null, null, null).use { rows ->
                 while (rows.moveToNext()) {
                     val stored = offlineTrack(rows) ?: continue
-                    val current = byAddress[stored.sourceUri?.trackAddress()]?.takeIf { legacyTrackMatches(stored, it) } ?: continue
+                    val current = if (stored.desktopHostId == null) {
+                        byAddress[stored.sourceUri?.trackAddress()]?.takeIf { legacyTrackMatches(stored, it) }
+                    } else byIdentity[stored.libraryIdentity()]
+                    if (current == null || (stored.desktopHostId == current.desktopHostId &&
+                        stored.albumEditionId == current.albumEditionId && stored.albumArtist == current.albumArtist &&
+                        stored.discNumber == current.discNumber)) continue
                     changed = db.updateWithOnConflict("offline_tracks", ContentValues().apply {
                         put("desktop_host_id", current.desktopHostId); put("source_key", current.libraryIdentity())
+                        put("album_edition_id", current.albumEditionId); put("album_artist", current.albumArtist)
+                        put("disc_number", current.discNumber)
                     }, "source_key=?", arrayOf(rows.getString(12)), SQLiteDatabase.CONFLICT_IGNORE) > 0 || changed
                 }
             }
@@ -87,6 +96,8 @@ class OfflineTrackStore(context: Context) {
                 db.writableDatabase.update("offline_tracks", ContentValues().apply {
                     put("source_key", track.libraryIdentity())
                     put("source_uri", uri.trackAddress()); put("desktop_host_id", track.desktopHostId)
+                    put("album_edition_id", track.albumEditionId); put("album_artist", track.albumArtist)
+                    put("disc_number", track.discNumber)
                 }, "source_key=?", arrayOf(storedKey))
                 tracks = readAll()
                 onProgress(100)
@@ -190,7 +201,7 @@ class OfflineTrackStore(context: Context) {
                     put("file_path", destination.absolutePath); put("byte_size", total); put("media_id", track.id)
                     put("title", track.title); put("artist", track.artist); put("album_artist", track.albumArtist); put("album", track.album)
                     put("track_number", track.trackNumber); put("disc_number", track.discNumber); put("duration_ms", track.durationMs)
-                    put("year", track.year); put("saved_at", System.currentTimeMillis())
+                    put("year", track.year); put("saved_at", System.currentTimeMillis()); put("album_edition_id", track.albumEditionId)
                 }
                 check(db.writableDatabase.insertOrThrow("offline_tracks", null, values) != -1L)
             } catch (error: Exception) {
@@ -289,7 +300,7 @@ class OfflineTrackStore(context: Context) {
         val file = ownedAudioFile(cursor.getString(1))?.takeIf { it.isFile && it.length() > 0 } ?: return null
         return Track(offlineId(file), Uri.fromFile(file), cursor.getString(3), cursor.getString(4), cursor.getString(5),
             cursor.getString(6), cursor.getInt(7), cursor.getInt(8), cursor.getLong(9), cursor.getInt(10), Uri.parse(cursor.getString(0)),
-            desktopHostId = cursor.getString(11))
+            desktopHostId = cursor.getString(11), albumEditionId = cursor.getString(13))
     }
 
     /** Reclaim interrupted downloads and audio files left behind by a process crash. */
@@ -333,16 +344,17 @@ class OfflineTrackStore(context: Context) {
 
     private fun invalidStream(): Nothing = throw IllegalArgumentException("Só é possível baixar faixas pela conexão Cobre ID segura com o Desktop.")
     private fun sha256(value: String) = MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).joinToString("") { "%02x".format(it) }
-    private class OfflineDatabase(context: Context) : SQLiteOpenHelper(context, "cobre-offline-tracks.db", null, 2) {
+    private class OfflineDatabase(context: Context) : SQLiteOpenHelper(context, "cobre-offline-tracks.db", null, 3) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL("""CREATE TABLE offline_tracks (
                 source_key TEXT NOT NULL PRIMARY KEY, source_uri TEXT NOT NULL, file_path TEXT NOT NULL UNIQUE, byte_size INTEGER NOT NULL,
                 media_id INTEGER NOT NULL, title TEXT NOT NULL, artist TEXT NOT NULL, album_artist TEXT NOT NULL,
                 album TEXT NOT NULL, track_number INTEGER NOT NULL, disc_number INTEGER NOT NULL,
-                duration_ms INTEGER NOT NULL, year INTEGER NOT NULL, saved_at INTEGER NOT NULL, desktop_host_id TEXT)""")
+                duration_ms INTEGER NOT NULL, year INTEGER NOT NULL, saved_at INTEGER NOT NULL, desktop_host_id TEXT, album_edition_id TEXT)""")
         }
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
             if (oldVersion < 2) db.execSQL("ALTER TABLE offline_tracks ADD COLUMN desktop_host_id TEXT")
+            if (oldVersion < 3) db.execSQL("ALTER TABLE offline_tracks ADD COLUMN album_edition_id TEXT")
         }
     }
 
@@ -351,7 +363,7 @@ class OfflineTrackStore(context: Context) {
         val PART_FILE_NAME=Regex("[a-f0-9]{64}\\.part")
         val PART_STATE_NAME=Regex("[a-f0-9]{64}\\.(part|resume)")
         val OFFLINE_COLUMNS = arrayOf("source_uri", "file_path", "media_id", "title", "artist", "album_artist", "album",
-            "track_number", "disc_number", "duration_ms", "year", "desktop_host_id", "source_key")
+            "track_number", "disc_number", "duration_ms", "year", "desktop_host_id", "source_key", "album_edition_id")
         const val MAX_TRACK_BYTES = 512L * 1024 * 1024
         const val MAX_LIBRARY_BYTES = 2L * 1024 * 1024 * 1024
         const val MIN_FREE_BYTES = 64L * 1024 * 1024

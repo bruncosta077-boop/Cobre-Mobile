@@ -173,6 +173,8 @@ class PlayerController(context: Context) {
                     discNumber = item.optInt("discNumber"), durationMs = item.optLong("durationMs"), year = item.optInt("year"),
                     sourceUri = item.optString("sourceUri").takeIf(String::isNotBlank)?.let(Uri::parse),
                     desktopHostId = item.optString("desktopHostId").takeIf(String::isNotBlank),
+                    albumEditionId = item.optString("albumEditionId").takeIf(catalogEditionId::matches),
+                    folderKey = item.optString("folderKey").takeIf(String::isNotBlank),
                 ))
             }
         }
@@ -203,6 +205,7 @@ class PlayerController(context: Context) {
                     put("trackNumber", track.trackNumber); put("discNumber", track.discNumber)
                     put("durationMs", track.durationMs); put("year", track.year)
                     put("sourceUri", track.sourceUri?.trackAddress()); put("desktopHostId", track.desktopHostId)
+                    put("albumEditionId", track.albumEditionId); put("folderKey", track.folderKey)
                 })
             }
         }
@@ -274,7 +277,7 @@ class PlayerController(context: Context) {
             val remote = byIdentity[track.libraryIdentity()] ?: byAddress[track.uri.trackAddress()]
                 ?.takeIf { track.desktopHostId == null && legacyTrackMatches(track, it) }
             if (remote?.desktopHostId == null || (track.desktopHostId != null && track.desktopHostId != remote.desktopHostId)) track
-            else track.copy(uri = remote.uri, desktopHostId = remote.desktopHostId)
+            else track.withRemoteSource(remote)
         }
         if (updated != queue) replaceQueue(active, updated)
     }

@@ -78,11 +78,13 @@ class DesktopLibraryRepository {
                         .appendPath(id.toString()).appendPath("stream").build()
                     val artist = row.optString("artist").takeIf(String::isNotBlank) ?: "Artista desconhecido"
                     add(Track(-id.toLong() - 1, stream,
-                        row.optString("title").takeIf(String::isNotBlank) ?: "Faixa sem título", artist, artist,
+                        row.optString("title").takeIf(String::isNotBlank) ?: "Faixa sem título", artist,
+                        row.optString("albumArtist", "").takeUnless { it.isBlank() || it == "null" } ?: artist,
                         row.optString("album").takeIf(String::isNotBlank) ?: "Sem álbum",
-                        row.optInt("trackNumber").coerceAtLeast(0), 0,
+                        row.optInt("trackNumber").coerceAtLeast(0), row.optInt("discNumber").coerceIn(0, 9999),
                         row.optLong("durationSeconds").coerceAtLeast(0) * 1_000L,
-                        row.optInt("year").coerceAtLeast(0)))
+                        row.optInt("year").coerceAtLeast(0),
+                        albumEditionId = row.optString("albumEditionId", "").takeIf(catalogEditionId::matches)))
                 }
             }
         } finally { connection.disconnect() }
