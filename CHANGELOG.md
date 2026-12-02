@@ -1,5 +1,13 @@
 # Histórico de versões — Cobre Mobile
 
+## 0.50.0 — metadados, reprodução e retomada
+
+- **Corrigir metadados**, no álbum, busca edições no MusicBrainz pelo álbum, artista, quantidade de faixas e títulos dos arquivos. Compare a edição faixa por faixa, ajuste associações e aplique título, artista, ano, disco e número na biblioteca do Cobre. É possível incluir arquivos da mesma pasta, restaurar as informações originais e ordenar as faixas corrigidas na fila atual.
+- Favoritos, playlists, fila e cópias offline reconhecem faixas do Desktop pelo computador pareado e pelo ID persistente. O Cobre conserva os dados anteriores e só vincula registros antigos quando o endereço e os metadados conferem.
+- DSF, DFF e WavPack DSD usam FLAC de 24 bits a 176,4 kHz para reprodução. A preparação local mostra o progresso e pode ser cancelada pelo player.
+- A reprodução da faixa remota prefere a cópia já baixada, quando disponível, e tenta retomar da mesma posição após uma falha temporária de rede. Downloads interrompidos podem aproveitar os bytes já recebidos quando o Desktop fornece um intervalo compatível.
+- O ícone do computador no player reúne faixa atual do PC, reprodução, posição, volume e envio de faixa.
+
 ## 0.49.0-rc.8 — formatos da pasta de música
 
 - A pasta escolhida também é consultada diretamente para incluir arquivos de áudio que o Android não indexou. Inclui o decodificador local e o streaming compatível da rc.7.

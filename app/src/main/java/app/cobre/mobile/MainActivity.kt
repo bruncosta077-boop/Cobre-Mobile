@@ -115,14 +115,26 @@ class MainActivity:ComponentActivity(){
     var desktopAuthorizationRevision by remember{mutableIntStateOf(0)}
     var librarySource by remember{mutableStateOf(LibrarySource.All)}
     val offlineTracks=offlineStore.tracks
+    val correctionsStore = remember(context) { AlbumCorrections(context) }
+    var corrections by remember { mutableStateOf<Map<String, TrackCorrection>>(emptyMap()) }
+    LaunchedEffect(correctionsStore) { corrections = correctionsStore.load() }
     var offlineReady by remember{mutableStateOf(false)}
     var offlineStorage by remember{mutableStateOf(OfflineStorageSummary(0,0,2L*1024*1024*1024))}
     LaunchedEffect(offlineStore){offlineStorage=offlineStore.load();offlineReady=true}
     LaunchedEffect(offlineTracks){if(offlineReady)offlineStorage=offlineStore.storageSummary()}
     LaunchedEffect(collections){collections.load()}
     val catalogIdentity=IdentityKey(localTracks,offlineTracks,desktopTracks)
-    val allTracks=remember(catalogIdentity){localTracks?.plus(offlineTracks)?.plus(desktopTracks)}
-    LaunchedEffect(catalogIdentity){allTracks?.takeIf{it.isNotEmpty()}?.let{collections.rebindRemoteTracks(it)}}
+    val rawTracks=remember(catalogIdentity){localTracks?.plus(offlineTracks)?.plus(desktopTracks)}
+    val allTracks by produceState(rawTracks, catalogIdentity, corrections) {
+        val snapshot = rawTracks
+        value = withContext(Dispatchers.Default) { snapshot?.map { corrections[it.libraryIdentity()]?.apply(it) ?: it } }
+    }
+    LaunchedEffect(IdentityKey(desktopTracks), offlineReady) {
+        if (desktopTracks.isNotEmpty()) {
+            collections.rebindRemoteTracks(desktopTracks)
+            if (offlineReady) offlineStore.bindExistingCopies(desktopTracks)
+        }
+    }
     val allTracksIdentity=IdentityKey(allTracks)
     val tracks by produceState<List<Track>?>(null,allTracksIdentity,librarySource){val snapshot=allTracks;value=snapshot?.let{withContext(Dispatchers.Default){selectLibrarySource(it,librarySource)}}}
     val sourceCounts by produceState<Map<LibrarySource,Int>>(emptyMap(),catalogIdentity){value=withContext(Dispatchers.Default){val combined=localTracks.orEmpty()+offlineTracks+desktopTracks;mapOf(LibrarySource.All to selectLibrarySource(combined,LibrarySource.All).size,LibrarySource.Phone to combined.count{it.uri.scheme!="http"&&it.uri.scheme!="file"},LibrarySource.Desktop to combined.count{it.uri.scheme=="http"},LibrarySource.Downloaded to offlineTracks.size)}}
@@ -131,6 +143,7 @@ class MainActivity:ComponentActivity(){
     var search by remember{mutableStateOf(false)}; var query by remember{mutableStateOf("")}
     var page by remember{mutableStateOf(Page.Library)}; var tab by remember{mutableStateOf(LibraryTab.Albums)}
      var album by remember{mutableStateOf<Album?>(null)}; var artist by remember{mutableStateOf<Artist?>(null)}; var fullPlayer by remember{mutableStateOf(false)};var coverSearchAlbum by remember{mutableStateOf<Album?>(null)};var albumInfoAlbum by remember{mutableStateOf<Album?>(null)}
+    var repairAlbum by remember { mutableStateOf<Album?>(null) }
     val pageHistory=remember{androidx.compose.runtime.mutableStateListOf<Pair<Page,Boolean>>()};var queueOpenedFromPlayer by remember{mutableStateOf(false)}
     val navigateTo:(Page,Boolean)->Unit={destination,destinationSearch->
         if(page!=destination||search!=destinationSearch){pageHistory.add(page to search);if(pageHistory.size>20)pageHistory.removeAt(0)}
@@ -329,14 +342,18 @@ class MainActivity:ComponentActivity(){
                         desktopLibrary.loadAuthorized(address,renewed.token)
                     }
                     val route=if(DesktopEndpoint.isTailscaleOrigin(address))"via VPN" else "na rede local"
-                    desktopTracks=remote.tracks;desktopCatalogResponseMs=remote.catalogResponseMs;desktopStatus="Computador conectado $route · ${remote.tracks.size} faixas · catálogo respondeu em ${remote.catalogResponseMs} ms"
+                    val hostId = accountRepo.desktopHostId().takeIf { validToken != null }
+                    desktopTracks=remote.tracks.map { it.copy(desktopHostId = hostId) };desktopCatalogResponseMs=remote.catalogResponseMs;desktopStatus="Computador conectado $route · ${remote.tracks.size} faixas · catálogo respondeu em ${remote.catalogResponseMs} ms"
                     if(cacheKey!=null&&origin!=null)runCatching{desktopCatalogCache.replace(cacheKey,origin,remote.tracks)}
+                }catch(cancelled:CancellationException){
+                    throw cancelled
                 }catch(error:Exception){
                     desktopCatalogResponseMs=null
                     val authorizationRejected=(error is DesktopLibraryException&&(error.statusCode==401||error.statusCode==403))||(error is CobreIdException&&(error.statusCode==401||error.statusCode==403))
                     if(authorizationRejected){cacheKey?.let{runCatching{desktopCatalogCache.clear(it)}};desktopTracks=emptyList();desktopStatus=error.message?:"A autorização do computador foi recusada. Reconecte pelo QR."}
                     else{
                         val cached=cacheKey?.let{runCatching{desktopCatalogCache.read(it)}.getOrNull()}.orEmpty()
+                            .map { it.copy(desktopHostId = accountRepo.desktopHostId()) }
                         if(cached.isNotEmpty()){desktopTracks=cached;desktopStatus="Computador indisponível · catálogo salvo com ${cached.size} faixas. A reprodução pela rede retorna quando ele reconectar."}
                         else{desktopTracks=emptyList();desktopStatus=error.message?:"Não foi possível conectar ao computador."}
                     }
@@ -351,7 +368,15 @@ class MainActivity:ComponentActivity(){
         while(account.signedIn){delay(45_000);runCatching{beat();accountRepo.loadDevices()}.onSuccess{account=account.copy(devices=it,message="Conexão ativa.",error=false)}.onFailure{account=account.copy(message=it.message?:"Conexão interrompida.",error=true)}}
     }
     LaunchedEffect(playback.playing,fullPlayer){while(playback.playing&&fullPlayer){delay(800);player.refreshPosition()}}
-    LaunchedEffect(playback.currentIndex,playback.queue){val track=playback.queue.getOrNull(playback.currentIndex);if(track!=null)collections.recordPlayed(track)}
+    val playingTrack = playback.queue.getOrNull(playback.currentIndex)
+    LaunchedEffect(playingTrack?.libraryIdentity(), playback.playing) {
+        if (playback.playing && playingTrack != null) collections.recordPlayed(playingTrack)
+    }
+    LaunchedEffect(IdentityKey(desktopTracks), playback.hasItem) { player.rebindRemoteSources(desktopTracks) }
+    val desktopUnavailable = desktopStatus.startsWith("Computador indisponível") || desktopStatus.startsWith("Não foi possível conectar")
+    LaunchedEffect(desktopUnavailable, settings.desktopUrl) {
+        if (desktopUnavailable) { delay(12_000); desktopRefreshKey++ }
+    }
     Column(Modifier.fillMaxSize().background(Bg).statusBarsPadding()){
          if(fullPlayer&&playback.hasItem) PlayerPage(playback,player,settings.desktopUrl.orEmpty(),accountRepo.desktopGrantId()!=null,settings.vinylPlayer,settings.dynamicAlbumColors,coverArtwork,accountRepo.currentDesktopGrantToken(),settings::saveVinylPlayer,{fullPlayer=false},{queueOpenedFromPlayer=true;fullPlayer=false;navigateTo(Page.Queue,false)},{trackId->
             scope.launch {
@@ -384,7 +409,8 @@ class MainActivity:ComponentActivity(){
                         else->LibraryPage(tracks.orEmpty(),library,collections,offlineTracks,downloadMessage,downloadProgress,activeDownload,::downloadTrack,{list,label->downloadTracksBatch(list,label)},tab,query,album,artist,librarySource,sourceCounts,desktopStatus,{navigateTo(Page.Account,false)},{librarySource=it},{tab=it;album=null;artist=null},{album=it},{artist=it},{album=null;artist=null},{list,index->
                             if(Build.VERSION.SDK_INT>=33&&ContextCompat.checkSelfPermission(context,Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
                             player.play(list,index)
-                         },player::addToQueue,{selectedAlbum->coverSearchAlbum=selectedAlbum},{selectedAlbum->albumInfoAlbum=selectedAlbum},playback.queue.getOrNull(playback.currentIndex)?.uri)
+                         },player::addToQueue,{selectedAlbum->coverSearchAlbum=selectedAlbum},{selectedAlbum->albumInfoAlbum=selectedAlbum},
+                            { selectedAlbum -> repairAlbum = selectedAlbum },playback.queue.getOrNull(playback.currentIndex)?.uri)
                     }
                     Page.Queue->QueuePage(playback,player,collections)
                     Page.Collections->CollectionsPage(collections,{list->player.play(list,0)},{track->player.addToQueue(track)},{list,name->downloadTracksBatch(list,name)})
@@ -476,6 +502,34 @@ class MainActivity:ComponentActivity(){
     }
     coverSearchAlbum?.let{selected->CoverSearchDialog(selected,coverArtwork,{coverSearchAlbum=null})}
     albumInfoAlbum?.let{selected->AlbumInfoDialog(selected,albumInfoRepository){albumInfoAlbum=null}}
+    repairAlbum?.let { selected ->
+        val selectedKeys = selected.tracks.map(Track::libraryIdentity).toSet()
+        val folder = selected.tracks.map(Track::folderKey).distinct().singleOrNull()
+        val neighbors = remember(folder, allTracksIdentity, selected) {
+            if (folder == null) emptyList() else allTracks.orEmpty().filter {
+                it.folderKey == folder && it.libraryIdentity() !in selectedKeys
+            }.take(150)
+        }
+        AlbumRepairDialog(selected, neighbors, albumInfoRepository, selectedKeys.any(corrections::containsKey), onApply = { updates, reorder ->
+            correctionsStore.save(updates)
+            corrections = corrections + updates
+            val raw = rawTracks.orEmpty().associateBy(Track::libraryIdentity)
+            val replacements = updates.mapNotNull { (key, change) -> raw[key]?.let { key to change.apply(it) } }.toMap()
+            player.updateQueueMetadata(replacements, reorder)
+            collections.updateTags(replacements)
+            val corrected = (selected.tracks + neighbors.filter { it.libraryIdentity() in replacements })
+                .map { replacements[it.libraryIdentity()] ?: it }
+            album = library.albums(corrected).maxByOrNull { item -> item.tracks.count { it.libraryIdentity() in replacements } }
+        }, onReset = {
+            correctionsStore.remove(selectedKeys)
+            corrections = corrections - selectedKeys
+            val original = rawTracks.orEmpty().filter { it.libraryIdentity() in selectedKeys }
+            val replacements = original.associateBy(Track::libraryIdentity)
+            player.updateQueueMetadata(replacements)
+            collections.updateTags(replacements)
+            album = library.albums(original).maxByOrNull { it.tracks.size }
+        }, onClose = { repairAlbum = null })
+    }
     if(showUpdatePrompt&&updateInfo!=null){
         val latest=updateInfo!!
         AlertDialog(

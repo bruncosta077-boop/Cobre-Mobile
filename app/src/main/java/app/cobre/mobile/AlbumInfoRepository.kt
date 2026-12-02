@@ -3,6 +3,7 @@ package app.cobre.mobile
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -21,7 +22,8 @@ data class AlbumEdition(
     val trackCount: Int,
 )
 
-data class AlbumInfoTrack(val position: String, val title: String, val artists: String)
+data class AlbumInfoTrack(val position: String, val title: String, val artists: String, val disc: Int = 1,
+    val number: Int = 0, val lengthMs: Long = 0)
 data class AlbumBookletImage(val url: String, val thumbnail: String, val type: String, val comment: String)
 data class AlbumInfo(val edition: AlbumEdition, val labels: List<String>, val tracks: List<AlbumInfoTrack>, val images: List<AlbumBookletImage>)
 
@@ -56,25 +58,13 @@ class AlbumInfoRepository {
     }
 
     suspend fun load(edition: AlbumEdition): AlbumInfo = withContext(Dispatchers.IO) {
-        MusicBrainzRateLimiter.waitForSlot()
-        val detail = requestJson("https://musicbrainz.org/ws/2/release/${encode(edition.id)}?inc=artist-credits+labels+recordings&fmt=json")
-            ?: throw IllegalStateException("MusicBrainz não retornou os créditos desta edição.")
+        val detail = editionDetails(edition)
         val labels = mutableListOf<String>()
         detail.optJSONArray("label-info")?.let { info -> for (i in 0 until info.length()) {
             val name = info.optJSONObject(i)?.optJSONObject("label")?.optString("name").orEmpty()
             if (name.isNotBlank()) labels += name
         } }
-        val tracks = mutableListOf<AlbumInfoTrack>()
-        detail.optJSONArray("media")?.let { media -> for (disc in 0 until media.length()) {
-            val rows = media.optJSONObject(disc)?.optJSONArray("tracks") ?: continue
-            for (i in 0 until rows.length()) {
-                val row = rows.optJSONObject(i) ?: continue
-                val recording = row.optJSONObject("recording")
-                val title = recording?.optString("title")?.takeIf(String::isNotBlank) ?: row.optString("title")
-                val artists = creditedArtist(recording?.optJSONArray("artist-credit")).ifBlank { "Crédito específico não informado" }
-                tracks += AlbumInfoTrack(row.optString("number").ifBlank { (i + 1).toString() }, title, artists)
-            }
-        } }
+        val tracks = parseTracklist(detail, "Crédito específico não informado")
         val images = requestJson("https://coverartarchive.org/release/${encode(edition.id)}")?.optJSONArray("images")
         val artwork = buildList {
             if (images != null) for (i in 0 until images.length()) {
@@ -92,6 +82,90 @@ class AlbumInfoRepository {
         }.take(24)
         AlbumInfo(edition, labels.distinct(), tracks, artwork)
     }
+
+    suspend fun findForRepair(album: Album, artist: String, title: String): List<AlbumEdition> = withContext(Dispatchers.IO) {
+        val artistName = artist.trim().take(150)
+        val releaseName = title.trim().take(150)
+        val candidates = linkedMapOf<String, Pair<AlbumEdition, Int>>()
+        fun add(row: JSONObject, weight: Int) {
+            val id = row.optString("id")
+            if (!id.matches(mbid)) return
+            val media = row.optJSONArray("media")
+            val formats = (0 until (media?.length() ?: 0)).mapNotNull { media?.optJSONObject(it) }
+            val count = row.optInt("track-count", formats.sumOf { it.optInt("track-count") })
+            val name = row.optString("title").takeIf(String::isNotBlank) ?: return
+            val credit = creditedArtist(row.optJSONArray("artist-credit"))
+            val rank = weight + if (repairName(name) == repairName(releaseName)) 30 else 0
+            val score = rank + (if (artistName.isNotBlank() && repairName(credit) == repairName(artistName)) 24 else 0) +
+                (if (count == album.tracks.size) 15 else 0)
+            val edition = AlbumEdition(id, name, credit, row.optString("date"), row.optString("country"),
+                formats.map { it.optString("format") }.filter(String::isNotBlank).distinct().joinToString(" / "), count)
+            if ((candidates[id]?.second ?: -1) < score) candidates[id] = edition to score
+        }
+        fun releaseSearch(query: String, weight: Int) {
+            MusicBrainzRateLimiter.waitForSlot()
+            val rows = requestJson("https://musicbrainz.org/ws/2/release/?query=${encode(query)}&limit=18&fmt=json")
+                ?.optJSONArray("releases") ?: return
+            for (i in 0 until rows.length()) rows.optJSONObject(i)?.let { add(it, weight + it.optInt("score") / 10) }
+        }
+        val titleClause = "release:" + quoteSearch(releaseName)
+        if (releaseName.isNotBlank()) {
+            if (artistName.isNotBlank()) releaseSearch("$titleClause AND artistname:${quoteSearch(artistName)}", 32)
+            releaseSearch("$titleClause AND tracks:${album.tracks.size}", 25)
+            if (candidates.size < 6) releaseSearch(titleClause, 16)
+        }
+        if (candidates.isEmpty() || candidates.values.maxOf { it.second } < 85) {
+            val hints = album.tracks.flatMap(::repairHints).distinct().filter { it.length >= 4 }.take(3)
+            val lookups = hints.map { it to artistName } + if (artistName.isNotBlank()) hints.take(2).map { it to "" } else emptyList()
+            for ((hint, filterArtist) in lookups) {
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                val query = "recording:${quoteSearch(hint)}" +
+                    (if (filterArtist.isNotBlank()) " AND artistname:${quoteSearch(filterArtist)}" else "")
+                MusicBrainzRateLimiter.waitForSlot()
+                val rows = requestJson("https://musicbrainz.org/ws/2/recording/?query=${encode(query)}&limit=6&fmt=json")
+                    ?.optJSONArray("recordings") ?: continue
+                for (i in 0 until rows.length()) {
+                    val row = rows.optJSONObject(i) ?: continue
+                    if (titleSimilarity(hint, row.optString("title")) < 0.72) continue
+                    val editions = row.optJSONArray("releases") ?: continue
+                    for (j in 0 until minOf(editions.length(), 16)) editions.optJSONObject(j)?.let { add(it, if (filterArtist.isBlank()) 12 else 18) }
+                }
+            }
+        }
+        candidates.values.sortedByDescending { it.second }.take(12).map { it.first }
+    }
+
+    suspend fun repairTracklist(edition: AlbumEdition): List<AlbumInfoTrack> = withContext(Dispatchers.IO) {
+        parseTracklist(editionDetails(edition), edition.creditedArtist)
+    }
+
+    private fun editionDetails(edition: AlbumEdition): JSONObject {
+        require(edition.id.matches(mbid)) { "Edição inválida." }
+        MusicBrainzRateLimiter.waitForSlot()
+        return requestJson("https://musicbrainz.org/ws/2/release/${edition.id}?inc=artist-credits+labels+recordings&fmt=json")
+            ?: error("MusicBrainz não retornou esta edição.")
+    }
+
+    private fun parseTracklist(detail: JSONObject, fallbackArtist: String): List<AlbumInfoTrack> = buildList {
+        val media = detail.optJSONArray("media") ?: return@buildList
+        for (disc in 0 until media.length()) {
+            val medium = media.optJSONObject(disc) ?: continue
+            val tracks = medium.optJSONArray("tracks") ?: continue
+            for (i in 0 until tracks.length()) {
+                val entry = tracks.optJSONObject(i) ?: continue
+                val recording = entry.optJSONObject("recording")
+                val title = entry.optString("title").ifBlank { recording?.optString("title").orEmpty() }
+                if (title.isBlank()) continue
+                val artist = creditedArtist(entry.optJSONArray("artist-credit"))
+                    .ifBlank { creditedArtist(recording?.optJSONArray("artist-credit")) }.ifBlank { fallbackArtist }
+                add(AlbumInfoTrack(entry.optString("number").ifBlank { (i + 1).toString() }, title, artist,
+                    medium.optInt("position", disc + 1), entry.optInt("position", i + 1),
+                    entry.optLong("length").takeIf { it > 0 } ?: recording?.optLong("length") ?: 0))
+            }
+        }
+    }
+
+    private fun quoteSearch(value: String): String = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
     suspend fun loadImage(url: String): Bitmap? = withContext(Dispatchers.IO) {
         val bytes = requestBytes(url, "image/*", MAX_IMAGE_BYTES) ?: return@withContext null
@@ -143,6 +217,7 @@ class AlbumInfoRepository {
     private fun encode(value: String) = URLEncoder.encode(value, Charsets.UTF_8.name())
 
     private companion object {
+        val mbid = Regex("[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", RegexOption.IGNORE_CASE)
         const val MAX_JSON_BYTES = 2 * 1024 * 1024
         const val MAX_IMAGE_BYTES = 20 * 1024 * 1024
         const val MAX_IMAGE_DIMENSION = 1_600

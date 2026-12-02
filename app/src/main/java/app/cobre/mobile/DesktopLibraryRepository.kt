@@ -18,7 +18,11 @@ class DesktopLibraryRepository {
     /** Returns the Desktop catalog ID only when this track belongs to the configured paired host. */
     fun desktopTrackIdForRemotePlayback(track: Track, expectedOrigin: String): Int? {
         val stream = track.sourceUri ?: track.uri
-        val expected = runCatching { Uri.parse(expectedOrigin.trim()) }.getOrNull() ?: return null
+        return stream.desktopStreamId()?.takeIf { belongsToDesktop(stream, expectedOrigin) }
+    }
+
+    internal fun belongsToDesktop(stream: Uri, expectedOrigin: String): Boolean {
+        val expected = runCatching { Uri.parse(expectedOrigin.trim()) }.getOrNull() ?: return false
         val host = stream.host?.lowercase().orEmpty()
         val expectedHost = expected.host?.lowercase().orEmpty()
         val streamPort = if (stream.port == -1) 80 else stream.port
@@ -26,9 +30,8 @@ class DesktopLibraryRepository {
         if (stream.scheme != "http" || expected.scheme != "http" || host != expectedHost || streamPort != expectedPort ||
             !DesktopEndpoint.isAllowedHost(host) || stream.userInfo != null || stream.query != null || stream.fragment != null ||
             expected.userInfo != null || expected.fragment != null ||
-            expected.query?.let { !it.matches(Regex("k=[A-Fa-f0-9]{18,128}")) } == true) return null
-        val match = Regex("/v1/tracks/(\\d+)/stream").matchEntire(stream.path.orEmpty()) ?: return null
-        return match.groupValues[1].toIntOrNull()
+            expected.query?.let { !it.matches(Regex("k=[A-Fa-f0-9]{18,128}")) } == true) return false
+        return true
     }
 
     suspend fun load(address: String, grantToken: String? = null): DesktopLibrarySnapshot = withContext(Dispatchers.IO) {

@@ -1,5 +1,12 @@
 # Cobre Mobile — status
 
+## 0.50.0
+
+- A branch principal foi alinhada à 0.49.0-rc.8 antes desta atualização.
+- Identidade persistente no Desktop a partir da 3.22.0. O Mobile usa o ID da faixa em conjunto com o ID do computador pareado.
+- Preparação DSD com progresso e cancelamento, retomada de streaming e downloads e controle do computador pelo player.
+- Correção de metadados por edição do MusicBrainz com prévia, associação manual, restauração e ordenação opcional da fila. As correções ficam na biblioteca do Mobile e os arquivos originais são preservados.
+
 ## 0.46.0-rc.1 publicado — 28/11/2026
 
 - Recuperação de armazenamento offline: na inicialização, remove segmentos de downloads abandonados e cópias de áudio órfãs, restrita a nomes e pasta privada controlados pelo app.

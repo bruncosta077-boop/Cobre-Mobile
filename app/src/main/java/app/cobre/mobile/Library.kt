@@ -14,12 +14,26 @@ data class Track(
     val albumArtist: String, val album: String, val trackNumber: Int,
     val discNumber: Int, val durationMs: Long, val year: Int,
     val sourceUri: Uri? = null,
+    val desktopHostId: String? = null,
+    val displayName: String = "",
+    val folderKey: String? = null,
 )
+private val versionedStream = Regex("/v1/tracks/(\\d+)/stream")
+internal fun Uri.desktopStreamId(): Int? = if (scheme == "http" && userInfo == null && query == null && fragment == null &&
+    DesktopEndpoint.isAllowedHost(host.orEmpty())) versionedStream.matchEntire(path.orEmpty())?.groupValues?.get(1)?.toIntOrNull() else null
+internal fun Uri.trackAddress(): String = if (scheme in setOf("http", "https")) buildUpon().clearQuery().fragment(null).build().toString() else toString()
+internal fun desktopTrackKey(host: String, trackId: Int): String = "desktop:$host:$trackId"
 internal fun Track.libraryIdentity(): String {
-    fun norm(value: String) = java.text.Normalizer.normalize(value.trim().lowercase(), java.text.Normalizer.Form.NFD)
-        .replace(Regex("\\p{Mn}+"), "").replace(Regex("[^a-z0-9]+"), "")
-    return "${norm(albumArtist.ifBlank { artist })}|${norm(album)}|$trackNumber|${norm(title)}|${norm(artist)}"
+    val stream = sourceUri ?: uri
+    val trackId = stream.desktopStreamId()
+    if (trackId != null && !desktopHostId.isNullOrBlank()) return desktopTrackKey(desktopHostId, trackId)
+    return stream.trackAddress()
 }
+internal fun legacyTrackMatches(saved: Track, current: Track): Boolean =
+    saved.title.equals(current.title, true) && saved.album.equals(current.album, true) &&
+        saved.artist.equals(current.artist, true) && saved.trackNumber == current.trackNumber &&
+        (saved.discNumber == 0 || current.discNumber == 0 || saved.discNumber == current.discNumber) &&
+        (saved.durationMs <= 0 || current.durationMs <= 0 || kotlin.math.abs(saved.durationMs - current.durationMs) <= 3_000)
 
 data class Album(val artist: String, val title: String, val year: Int, val tracks: List<Track>) {
     val key: String get() = "${artist.lowercase()}|${title.lowercase()}"
@@ -35,6 +49,7 @@ class LocalLibrary(private val context: Context) {
             MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST,
             MediaStore.Audio.Media.ALBUM_ARTIST, MediaStore.Audio.Media.ALBUM, MediaStore.Audio.Media.TRACK,
             MediaStore.Audio.Media.DURATION, MediaStore.Audio.Media.YEAR, MediaStore.Audio.Media.DISPLAY_NAME, MediaStore.MediaColumns.RELATIVE_PATH,
+            MediaStore.MediaColumns.VOLUME_NAME,
         )
         val treeId = folderUri?.let {
             require(it.authority == "com.android.externalstorage.documents") { "Selecione uma pasta do armazenamento do celular ou do cartão SD." }
@@ -67,6 +82,8 @@ class LocalLibrary(private val context: Context) {
             val trackIndex = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TRACK)
             val durationIndex = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
             val yearIndex = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.YEAR)
+            val folderIndex = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.RELATIVE_PATH)
+            val volumeIndex = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.VOLUME_NAME)
             fun value(raw: String?, fallback: String) = if (raw.isNullOrBlank() || raw == "<unknown>") fallback else raw.trim()
             while (cursor.moveToNext()) {
                 val id = cursor.getLong(idIndex)
@@ -81,6 +98,10 @@ class LocalLibrary(private val context: Context) {
                     value(rawAlbumArtist, value(rawArtist, "Artista desconhecido")),
                     value(cursor.getString(albumIndex), "Sem álbum"), rawTrack % 1000, rawTrack / 1000,
                     cursor.getLong(durationIndex).coerceAtLeast(0), cursor.getInt(yearIndex).coerceAtLeast(0),
+                    displayName = cursor.getString(nameIndex).orEmpty(),
+                    folderKey = cursor.getString(folderIndex)?.trimEnd('/')?.takeIf(String::isNotBlank)?.let {
+                        "${cursor.getString(volumeIndex)}:$it"
+                    },
                 )
             }
         } ?: error("O Android não retornou a biblioteca de áudio.")
@@ -95,7 +116,7 @@ class LocalLibrary(private val context: Context) {
         val pending = ArrayDeque<String>().apply { add(rootId) }
         val visited = HashSet<String>()
         val audio = setOf("m4a","m4b","alac","mp3","mp2","flac","wav","ogg","oga","opus","aac","aif","aiff","aifc",
-            "ape","wv","wma","tta","mpc","mpp","dsf","dff","caf","ac3","eac3","dts","tak","oma","au","mka","amr")
+            "ape","wv","wma","tta","mpc","mpp","dsd","dsf","dff","caf","ac3","eac3","dts","tak","oma","au","mka","amr")
         while (pending.isNotEmpty()) {
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
             val parent = pending.removeFirst()
@@ -113,7 +134,8 @@ class LocalLibrary(private val context: Context) {
                     val folder = relative.substringBeforeLast('/', "").trimEnd('/')
                     val artist = folder.substringBeforeLast('/', "").substringAfterLast('/').ifBlank { "Artista desconhecido" }
                     tracks.add(Track(stableId, uri, name.substringBeforeLast('.'), artist, artist,
-                        folder.substringAfterLast('/').ifBlank { "Sem álbum" }, 0, 0, 0, 0))
+                        folder.substringAfterLast('/').ifBlank { "Sem álbum" }, 0, 0, 0, 0, displayName = name,
+                        folderKey = "${id.substringBefore(':').let { if (it == "primary") MediaStore.VOLUME_EXTERNAL_PRIMARY else it.lowercase() }}:$folder"))
                 }
             }
         }

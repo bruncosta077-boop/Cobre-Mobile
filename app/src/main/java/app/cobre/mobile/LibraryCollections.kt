@@ -58,8 +58,12 @@ class LibraryCollections private constructor(context: Context) {
     suspend fun rebindRemoteTracks(available:List<Track>){
         ensureLoaded()
         val snapshot=mutations.withLock { withContext(Dispatchers.IO){
-            val currentByIdentity=available.asSequence().filter{it.uri.scheme=="http"}.associateBy{it.libraryIdentity()}
-            if(currentByIdentity.isEmpty())return@withContext null
+            val current = available.filter { it.uri.scheme == "http" }
+            if (current.isEmpty()) return@withContext null
+        val currentByIdentity = current.associateBy(Track::libraryIdentity)
+            val currentByAddress = current.associateBy { it.uri.trackAddress() }
+            fun match(stored: Track): Track? = if (stored.desktopHostId != null) currentByIdentity[stored.libraryIdentity()]
+                else currentByAddress[stored.uri.trackAddress()]?.takeIf { legacyTrackMatches(stored, it) }
             val db=database.writableDatabase
             db.beginTransaction()
             try{
@@ -67,8 +71,9 @@ class LibraryCollections private constructor(context: Context) {
                     val rows=db.query(table,TRACK_COLUMNS+timeColumn,null,null,null,null,"$timeColumn DESC").use{cursor->buildList(cursor.count){while(cursor.moveToNext())add(cursor.toTrack() to cursor.getLong(cursor.getColumnIndexOrThrow(timeColumn)))}}
                     rows.forEach rowLoop@{(stored,timestamp)->
                         if(stored.uri.scheme!="http")return@rowLoop
-                        val replacement=currentByIdentity[stored.libraryIdentity()]?:return@rowLoop
-                        if(safeStoredTrackUri(stored.uri)==safeStoredTrackUri(replacement.uri))return@rowLoop
+                        val remote=match(stored)?:return@rowLoop
+                        val replacement = stored.copy(uri = remote.uri, desktopHostId = remote.desktopHostId)
+                        if(stored==replacement)return@rowLoop
                         val replacementUri=safeStoredTrackUri(replacement.uri)
                         val existingTime=db.query(table,arrayOf(timeColumn),"uri = ?",arrayOf(replacementUri),null,null,null).use{if(it.moveToFirst())it.getLong(0)else 0L}
                         db.delete(table,"uri = ?",arrayOf(stored.uri.toString()))
@@ -78,8 +83,9 @@ class LibraryCollections private constructor(context: Context) {
                 val playlistRows=db.query("playlist_tracks",arrayOf("playlist_id","position")+TRACK_COLUMNS,null,null,null,null,null).use{cursor->buildList(cursor.count){while(cursor.moveToNext())add(Triple(cursor.getLong(0),cursor.getInt(1),cursor.toTrack()))}}
                 playlistRows.forEach playlistLoop@{(playlistId,position,stored)->
                     if(stored.uri.scheme!="http")return@playlistLoop
-                    val replacement=currentByIdentity[stored.libraryIdentity()]?:return@playlistLoop
-                    if(safeStoredTrackUri(stored.uri)==safeStoredTrackUri(replacement.uri))return@playlistLoop
+                    val remote=match(stored)?:return@playlistLoop
+                    val replacement = stored.copy(uri = remote.uri, desktopHostId = remote.desktopHostId)
+                    if(stored==replacement)return@playlistLoop
                     db.update("playlist_tracks",trackValues(replacement),"playlist_id = ? AND position = ?",arrayOf(playlistId.toString(),position.toString()))
                 }
                 db.setTransactionSuccessful()
@@ -104,6 +110,41 @@ class LibraryCollections private constructor(context: Context) {
         }}
     }
 
+    suspend fun updateTags(replacements: Map<String, Track>) {
+        if (replacements.isEmpty()) return
+        ensureLoaded()
+        mutations.withLock {
+            withContext(Dispatchers.IO) {
+                val db = database.writableDatabase
+                db.beginTransaction()
+                try {
+                    for (table in listOf("favorites", "history", "playlist_tracks")) {
+                        val changed = db.query(table, TRACK_COLUMNS, null, null, null, null, null).use { rows ->
+                            buildMap<String, Track> {
+                                while (rows.moveToNext()) {
+                                    val stored = rows.toTrack()
+                                    replacements[stored.libraryIdentity()]?.let { put(stored.uri.toString(), it) }
+                                }
+                            }
+                        }
+                        changed.forEach { (uri, tags) ->
+                            val values = ContentValues().apply {
+                                put("title",tags.title); put("artist",tags.artist); put("album",tags.album)
+                                put("album_artist",tags.albumArtist); put("track_number",tags.trackNumber)
+                                put("disc_number",tags.discNumber); put("year",tags.year)
+                            }
+                            db.update(table, values, "uri=?", arrayOf(uri))
+                        }
+                    }
+                    db.setTransactionSuccessful()
+                } finally { db.endTransaction() }
+                favorites = readTracks("favorites", "saved_at DESC")
+                history = readTracks("history", "played_at DESC", 200)
+                playlists = readPlaylists()
+            }
+        }
+    }
+
     private fun readAlbumRatings(): Map<String, Int> {
         val result = mutableMapOf<String, Int>()
         database.readableDatabase.query("album_ratings", arrayOf("album_key", "rating"), null, null, null, null, null).use { c ->
@@ -126,7 +167,7 @@ class LibraryCollections private constructor(context: Context) {
     }
 
     companion object {
-        private val TRACK_COLUMNS = arrayOf("uri", "media_id", "title", "artist", "album_artist", "album", "track_number", "disc_number", "duration_ms", "year")
+        private val TRACK_COLUMNS = arrayOf("uri", "media_id", "title", "artist", "album_artist", "album", "track_number", "disc_number", "duration_ms", "year", "desktop_host_id", "source_uri")
         @Volatile private var instance: LibraryCollections? = null
 
         /** Instância única do processo, compartilhada entre a interface e o PlaybackService. */
@@ -243,6 +284,7 @@ class LibraryCollections private constructor(context: Context) {
         put("artist", track.artist); put("album_artist", track.albumArtist); put("album", track.album)
         put("track_number", track.trackNumber); put("disc_number", track.discNumber)
         put("duration_ms", track.durationMs); put("year", track.year)
+        put("desktop_host_id", track.desktopHostId); put("source_uri", track.sourceUri?.trackAddress())
     }
 
     private fun android.database.Cursor.toTrack() = Track(
@@ -251,11 +293,13 @@ class LibraryCollections private constructor(context: Context) {
         albumArtist = getString(getColumnIndexOrThrow("album_artist")), album = getString(getColumnIndexOrThrow("album")),
         trackNumber = getInt(getColumnIndexOrThrow("track_number")), discNumber = getInt(getColumnIndexOrThrow("disc_number")),
         durationMs = getLong(getColumnIndexOrThrow("duration_ms")), year = getInt(getColumnIndexOrThrow("year")),
+        sourceUri = getString(getColumnIndexOrThrow("source_uri"))?.let(Uri::parse),
+        desktopHostId = getString(getColumnIndexOrThrow("desktop_host_id")),
     )
 
-    private class CollectionsDatabase(context: Context) : SQLiteOpenHelper(context, "cobre-mobile-library.db", null, 4) {
+    private class CollectionsDatabase(context: Context) : SQLiteOpenHelper(context, "cobre-mobile-library.db", null, 5) {
         override fun onCreate(db: SQLiteDatabase) {
-            val trackFields = "uri TEXT NOT NULL, media_id INTEGER NOT NULL, title TEXT NOT NULL, artist TEXT NOT NULL, album_artist TEXT NOT NULL, album TEXT NOT NULL, track_number INTEGER NOT NULL, disc_number INTEGER NOT NULL, duration_ms INTEGER NOT NULL, year INTEGER NOT NULL"
+            val trackFields = "uri TEXT NOT NULL, media_id INTEGER NOT NULL, title TEXT NOT NULL, artist TEXT NOT NULL, album_artist TEXT NOT NULL, album TEXT NOT NULL, track_number INTEGER NOT NULL, disc_number INTEGER NOT NULL, duration_ms INTEGER NOT NULL, year INTEGER NOT NULL, desktop_host_id TEXT, source_uri TEXT"
             db.execSQL("CREATE TABLE favorites ($trackFields, saved_at INTEGER NOT NULL, PRIMARY KEY(uri))")
             db.execSQL("CREATE TABLE history ($trackFields, played_at INTEGER NOT NULL, PRIMARY KEY(uri))")
             db.execSQL("CREATE TABLE playlists (_id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL COLLATE NOCASE UNIQUE, created_at INTEGER NOT NULL)")
@@ -271,6 +315,10 @@ class LibraryCollections private constructor(context: Context) {
             if (oldVersion < 2) db.execSQL("CREATE TABLE album_ratings (album_key TEXT PRIMARY KEY NOT NULL, rating INTEGER NOT NULL CHECK(rating BETWEEN 1 AND 5), updated_at INTEGER NOT NULL)")
             if (oldVersion < 3) scrubLegacyDesktopUris(db)
             if (oldVersion < 4) createCollectionIndexes(db)
+            if (oldVersion < 5) for (table in listOf("favorites", "history", "playlist_tracks")) {
+                db.execSQL("ALTER TABLE $table ADD COLUMN desktop_host_id TEXT")
+                db.execSQL("ALTER TABLE $table ADD COLUMN source_uri TEXT")
+            }
         }
 
         private fun createCollectionIndexes(db: SQLiteDatabase) {

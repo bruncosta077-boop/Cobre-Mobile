@@ -209,6 +209,9 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
     LaunchedEffect(current?.uri,showLyrics){if(showLyrics)requestLyrics()}
     val desktopRepository=remember{DesktopLibraryRepository()}
     val desktopTrackId=current?.let{desktopRepository.desktopTrackIdForRemotePlayback(it,desktopOrigin)}
+    val desktopAccount = remember(context) { CobreIdRepository(context) }
+    val preparation by AudioPreparationStatus.state.collectAsState()
+    var showDesktopControls by remember { mutableStateOf(false) }
     var confirmDesktopPlayback by remember(current?.uri){mutableStateOf(false)}
     val source=if(current?.uri?.path?.startsWith("/v1/tracks/")==true||current?.uri?.path?.startsWith("/stream/")==true)"COMPUTADOR · REDE LOCAL" else "BIBLIOTECA DO CELULAR"
     val glowCenter=if(dynamicAlbumColors)albumAccent.copy(alpha=.24f).compositeOver(CobreColors.Carvao) else Color(0xFF3A1D0E)
@@ -279,13 +282,33 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
                     MinimalPlayerSlider(value=volume,valueRange=0f..1f,color=albumAccent,modifier=Modifier.weight(1f).padding(horizontal=10.dp),onValueChange={volume=it;audio.setStreamVolume(AudioManager.STREAM_MUSIC,(it*maxVolume).toInt().coerceIn(0,maxVolume),0)})
                     Text("${(volume*100).toInt()}%",color=CobreColors.Pedra,fontFamily=CobreMono,fontSize=11.sp,modifier=Modifier.width(38.dp),textAlign=TextAlign.End)
                 }
+                if (s.buffering && preparation != null) {
+                    val processed = preparation?.processedMs ?: 0L
+                    val progress = if (s.durationMs > 0 && processed > 0) (processed.toFloat() / s.durationMs).coerceIn(0f, .99f) else null
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 25.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(when {
+                                progress != null -> "Preparando áudio · ${(progress * 100).toInt()}%"
+                                processed > 0 -> "Preparando áudio · ${processed / 1000} s convertidos"
+                                else -> "Preparando áudio…"
+                            }, color = CobreColors.Pedra, style = MaterialTheme.typography.labelSmall)
+                            if (progress != null) androidx.compose.material3.LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                            else androidx.compose.material3.LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        }
+                        TextButton(onClick = player::cancelPreparation) { Text("Cancelar") }
+                    }
+                } else if (s.failed) {
+                    TextButton(onClick = player::toggle) { Text("Tentar reproduzir novamente") }
+                }
                 if(showSpectrum)AudioSpectrumVisualizer(s.playing)
                 Spacer(Modifier.height(8.dp))
             }
             Row(Modifier.fillMaxWidth().padding(horizontal=14.dp,vertical=6.dp),horizontalArrangement=Arrangement.SpaceAround,verticalAlignment=Alignment.CenterVertically){
                 PlayerTrayItem(Icons.Default.MusicNote,"Letra","Abrir letra",false,albumAccent,::requestLyrics)
                 PlayerTrayItem(Icons.Default.Album,"Vinil",if(vinylEnabled)"Mostrar capa do álbum" else "Mostrar vinil",vinylEnabled,albumAccent){onVinylToggle(!vinylEnabled)}
-                if(hasDesktopGrant&&desktopTrackId!=null)PlayerTrayItem(Icons.Default.Computer,"Computador","Tocar no computador",false,albumAccent){confirmDesktopPlayback=true}
+                if(hasDesktopGrant && desktopOrigin.isNotBlank()) IconButton(onClick = { showDesktopControls = true }) {
+                    Icon(Icons.Default.Computer, "Controlar computador", tint = albumAccent)
+                }
                 Box{
                     PlayerTrayItem(Icons.Default.MoreHoriz,"Mais","Mais ações da faixa",false,albumAccent){moreActionsExpanded=true}
                     DropdownMenu(expanded=moreActionsExpanded,onDismissRequest={moreActionsExpanded=false}){
@@ -307,6 +330,8 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
         }
         if(showLyrics)LyricsScreen(current,lyrics,lyricsLoading,s.positionMs,s.durationMs,s.playing,albumAccent,player::seekTo,player::previous,player::toggle,player::next,progressStyle,{showLyrics=false})
     }
+    if (showDesktopControls) DesktopControlsDialog(desktopAccount, desktopOrigin, desktopTrackId,
+        onSend = { showDesktopControls = false; confirmDesktopPlayback = true }, onClose = { showDesktopControls = false })
     if(confirmDesktopPlayback&&desktopTrackId!=null)AlertDialog(
         onDismissRequest={confirmDesktopPlayback=false},
         title={Text("Tocar no Cobre Desktop?")},

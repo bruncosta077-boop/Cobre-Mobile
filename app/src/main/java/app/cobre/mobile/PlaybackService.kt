@@ -10,11 +10,13 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Metadata
 import androidx.media3.common.Player
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.TransferListener
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.mp3.Mp3Extractor
@@ -57,6 +59,7 @@ class PlaybackService : MediaSessionService() {
     private var windowBytes = 0L
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var grantRefreshJob: Job? = null
+    private var retryPlaybackJob: Job? = null
     private var httpFactory: DefaultHttpDataSource.Factory? = null
     private val grantSecretPrefs by lazy { getSharedPreferences("cobre-id-secrets", MODE_PRIVATE) }
     private val audioPrefs by lazy { getSharedPreferences(AUDIO_PREFS, MODE_PRIVATE) }
@@ -214,10 +217,19 @@ class PlaybackService : MediaSessionService() {
             .putBoolean("bass_available", false).putBoolean("virtualizer_available", false).apply()
         updateGrantHeader(cobreHttpFactory)
         val compatibleAudio = CompatibleAudio(this)
+        val offline = OfflineTrackStore(this)
+        val account = CobreIdRepository(this)
+        val access = getSharedPreferences("cobre-mobile-local-access", MODE_PRIVATE)
+        val desktop = DesktopLibraryRepository()
         val dataSourceFactory = DefaultDataSource.Factory(this, cobreHttpFactory).setTransferListener(streamTransfers)
         val player = ExoPlayer.Builder(this).setRenderersFactory(SpectrumRenderersFactory(this)).setMediaSourceFactory(DefaultMediaSourceFactory(
                 androidx.media3.datasource.ResolvingDataSource.Factory(dataSourceFactory) { spec ->
-                    spec.withUri(compatibleAudio.resolve(spec.uri))
+                    val origin = access.getString("desktop_library_url", "").orEmpty()
+                    val uri = spec.uri
+                    val pairedStream = uri.desktopStreamId() != null &&
+                        desktop.belongsToDesktop(uri, origin)
+                    val chosen = if (pairedStream) offline.localCopy(uri, account.desktopHostId()) ?: uri else uri
+                    spec.withUri(compatibleAudio.resolve(chosen))
                 },
                 DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true)
                     .setMp3ExtractorFlags(Mp3Extractor.FLAG_ENABLE_INDEX_SEEKING)
@@ -230,6 +242,44 @@ class PlaybackService : MediaSessionService() {
             .build()
         player.addListener(replayGainListener)
         player.addListener(buttonsListener)
+        player.addListener(object : Player.Listener {
+            private var failedUri: Uri? = null
+            private var retries = 0
+            override fun onIsPlayingChanged(isPlaying: Boolean) { if (isPlaying) { failedUri = null; retries = 0 } }
+            override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+                retryPlaybackJob?.cancel(); failedUri = null; retries = 0
+            }
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (!playWhenReady) retryPlaybackJob?.cancel()
+            }
+            override fun onPlayerError(error: PlaybackException) {
+                val uri = player.currentMediaItem?.localConfiguration?.uri ?: return
+                val origin = access.getString("desktop_library_url", "").orEmpty()
+                if (uri.desktopStreamId() == null || !desktop.belongsToDesktop(uri, origin) || !player.playWhenReady) return
+                val status = (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
+                val recoverable = error.errorCode in setOf(PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+                    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT, PlaybackException.ERROR_CODE_IO_UNSPECIFIED) ||
+                    status == 401 || status == 503
+                if (!recoverable) return
+                if (failedUri != uri) { failedUri = uri; retries = 0 }
+                val wait = listOf(1_500L, 4_000L, 9_000L).getOrNull(retries++) ?: return
+                retryPlaybackJob?.cancel()
+                val position = player.currentPosition.coerceAtLeast(0L)
+                val index = player.currentMediaItemIndex
+                retryPlaybackJob = serviceScope.launch(Dispatchers.Main) {
+                    delay(wait)
+                    if (status == 401) {
+                        try { account.refreshDesktopGrant(); updateGrantHeader(cobreHttpFactory) }
+                        catch (canceled: kotlinx.coroutines.CancellationException) { throw canceled }
+                        catch (_: Exception) { /* Continua com o comportamento de erro normal do player. */ }
+                    }
+                    if (!player.playWhenReady || player.currentMediaItemIndex != index ||
+                        player.currentMediaItem?.localConfiguration?.uri != uri || player.playbackState != Player.STATE_IDLE) return@launch
+                    player.seekTo(index, position)
+                    player.prepare()
+                }
+            }
+        })
         player.addAnalyticsListener(audioSessionListener)
         setMediaNotificationProvider(DefaultMediaNotificationProvider.Builder(this).build().apply { setSmallIcon(R.drawable.ic_stat_cobre) })
         // Mesma fábrica HTTP do áudio: capas do Desktop recebem o Authorization atual. A sessão já guarda a última capa em cache.

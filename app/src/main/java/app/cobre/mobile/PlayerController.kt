@@ -24,6 +24,8 @@ data class NowPlaying(
     val positionMs: Long = 0, val durationMs: Long = 0,
     val shuffleEnabled: Boolean = false, val repeatMode: Int = Player.REPEAT_MODE_OFF,
     val formatLabel: String = "",
+    val buffering: Boolean = false,
+    val failed: Boolean = false,
 )
 
 class PlayerController(context: Context) {
@@ -134,6 +136,8 @@ class PlayerController(context: Context) {
             playing = player.isPlaying, hasItem = player.currentMediaItem != null, queue = queue, currentIndex = index,
             positionMs = player.currentPosition.coerceAtLeast(0), durationMs = duration,
             shuffleEnabled = player.shuffleModeEnabled, repeatMode = player.repeatMode, formatLabel = audioFormat,
+            buffering = player.playbackState == Player.STATE_BUFFERING && player.playWhenReady,
+            failed = player.playerError != null,
         )
         persistQueue(player, forceSave)
     }
@@ -167,6 +171,8 @@ class PlayerController(context: Context) {
                     albumArtist = item.optString("albumArtist", item.optString("artist", "Artista desconhecido")),
                     album = item.optString("album", "Sem álbum"), trackNumber = item.optInt("trackNumber"),
                     discNumber = item.optInt("discNumber"), durationMs = item.optLong("durationMs"), year = item.optInt("year"),
+                    sourceUri = item.optString("sourceUri").takeIf(String::isNotBlank)?.let(Uri::parse),
+                    desktopHostId = item.optString("desktopHostId").takeIf(String::isNotBlank),
                 ))
             }
         }
@@ -196,6 +202,7 @@ class PlayerController(context: Context) {
                     put("artist", track.artist); put("albumArtist", track.albumArtist); put("album", track.album)
                     put("trackNumber", track.trackNumber); put("discNumber", track.discNumber)
                     put("durationMs", track.durationMs); put("year", track.year)
+                    put("sourceUri", track.sourceUri?.trackAddress()); put("desktopHostId", track.desktopHostId)
                 })
             }
         }
@@ -228,7 +235,63 @@ class PlayerController(context: Context) {
         queue = queue.toMutableList().also { it.add(to, it.removeAt(from)) }; p.moveMediaItem(from, to); sync(p, forceSave = true)
     }
     fun clearQueue() { queue = emptyList(); controller?.clearMediaItems(); controller?.let { sync(it, forceSave = true) } }
-    fun toggle() { controller?.let { if (it.isPlaying) it.pause() else { if (it.playbackState == Player.STATE_IDLE && it.mediaItemCount > 0) it.prepare(); it.play() } } }
+    fun toggle() { controller?.let {
+        if (it.playWhenReady && it.playbackState != Player.STATE_IDLE && it.playbackState != Player.STATE_ENDED) it.pause()
+        else { if (it.playbackState == Player.STATE_IDLE && it.mediaItemCount > 0) it.prepare(); it.play() }
+    } }
+    fun cancelPreparation() {
+        controller?.let { it.pause(); it.stop() }
+        AudioPreparationStatus.cancel()
+    }
+
+    fun updateQueueMetadata(replacements: Map<String, Track>, reorder: Boolean = false) {
+        val active = controller ?: return
+        if (queue.isEmpty() || replacements.isEmpty()) return
+        val changed = queue.map { existing ->
+            replacements[existing.libraryIdentity()]?.let {
+                existing.copy(title = it.title, artist = it.artist, albumArtist = it.albumArtist, album = it.album,
+                    trackNumber = it.trackNumber, discNumber = it.discNumber, year = it.year)
+            } ?: existing
+        }
+        if (queue == changed && !reorder) return
+        val selectedIndices = changed.indices.filter { changed[it].libraryIdentity() in replacements }
+        val updated = if (!reorder || selectedIndices.size < 2 || active.shuffleModeEnabled) changed else {
+            val sorted = selectedIndices.sortedWith(compareBy({ changed[it].discNumber }, { changed[it].trackNumber }))
+            changed.toMutableList().apply { selectedIndices.zip(sorted).forEach { (to, from) -> this[to] = changed[from] } }
+        }
+        replaceQueue(active, updated)
+    }
+
+    fun rebindRemoteSources(catalog: List<Track>) {
+        val active = controller ?: return
+        if (queue.isEmpty() || catalog.isEmpty()) return
+        val byIdentity = catalog.associateBy(Track::libraryIdentity)
+        val byAddress = catalog.associateBy { it.uri.trackAddress() }
+        val updated = queue.map { track ->
+            if (track.uri.scheme != "http") return@map track
+            val remote = byIdentity[track.libraryIdentity()] ?: byAddress[track.uri.trackAddress()]
+                ?.takeIf { track.desktopHostId == null && legacyTrackMatches(track, it) }
+            if (remote?.desktopHostId == null || (track.desktopHostId != null && track.desktopHostId != remote.desktopHostId)) track
+            else track.copy(uri = remote.uri, desktopHostId = remote.desktopHostId)
+        }
+        if (updated != queue) replaceQueue(active, updated)
+    }
+
+    private fun replaceQueue(active: MediaController, updated: List<Track>) {
+        val index = active.currentMediaItemIndex.coerceIn(0, queue.lastIndex)
+        val current = queue[index].libraryIdentity()
+        queue = updated
+        val nextIndex = index.takeIf { queue[it].libraryIdentity() == current }
+            ?: queue.indexOfFirst { it.libraryIdentity() == current }.takeIf { it >= 0 } ?: index
+        val position = active.currentPosition.coerceAtLeast(0)
+        val shouldPrepare = active.playbackState != Player.STATE_IDLE || active.playWhenReady
+        restoring = true
+        try {
+            active.setMediaItems(queue.map(::mediaItem), nextIndex, position)
+            if (shouldPrepare) active.prepare()
+        } finally { restoring = false }
+        sync(active, forceSave = true)
+    }
     fun next() { controller?.seekToNextMediaItem() }
     fun previous() { controller?.let { if (it.currentPosition > 3_000L) it.seekTo(0) else it.seekToPreviousMediaItem() } }
     fun seekTo(positionMs: Long) {
