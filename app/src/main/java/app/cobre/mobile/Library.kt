@@ -6,6 +6,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 data class Track(
@@ -28,11 +29,12 @@ data class Artist(val name: String, val albums: List<Album>, val tracks: List<Tr
 class LocalLibrary(private val context: Context) {
     suspend fun load(folderUri: Uri? = null): List<Track> = withContext(Dispatchers.IO) {
         val items = mutableListOf<Track>()
+        val indexedPaths = HashSet<String>()
         val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
         val projection = arrayOf(
             MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST,
             MediaStore.Audio.Media.ALBUM_ARTIST, MediaStore.Audio.Media.ALBUM, MediaStore.Audio.Media.TRACK,
-            MediaStore.Audio.Media.DURATION, MediaStore.Audio.Media.YEAR, MediaStore.Audio.Media.DISPLAY_NAME,
+            MediaStore.Audio.Media.DURATION, MediaStore.Audio.Media.YEAR, MediaStore.Audio.Media.DISPLAY_NAME, MediaStore.MediaColumns.RELATIVE_PATH,
         )
         val treeId = folderUri?.let {
             require(it.authority == "com.android.externalstorage.documents") { "Selecione uma pasta do armazenamento do celular ou do cartão SD." }
@@ -68,6 +70,7 @@ class LocalLibrary(private val context: Context) {
             fun value(raw: String?, fallback: String) = if (raw.isNullOrBlank() || raw == "<unknown>") fallback else raw.trim()
             while (cursor.moveToNext()) {
                 val id = cursor.getLong(idIndex)
+                if (folderUri != null) indexedPaths.add(cursor.getString(cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.RELATIVE_PATH)).orEmpty().trimEnd('/') + "/" + cursor.getString(nameIndex))
                 val rawTrack = cursor.getInt(trackIndex)
                 val rawArtist = cursor.getString(artistIndex)
                 val rawAlbumArtist = if (albumArtistIndex >= 0) cursor.getString(albumArtistIndex) else null
@@ -81,7 +84,39 @@ class LocalLibrary(private val context: Context) {
                 )
             }
         } ?: error("O Android não retornou a biblioteca de áudio.")
+        if (folderUri != null && treeId != null) addFolderTracks(folderUri, treeId, indexedPaths, items)
         items
+    }
+
+    // Some audio containers are visible to the folder picker but absent from MediaStore.Audio.
+    private suspend fun addFolderTracks(tree: Uri, rootId: String, indexed: Set<String>, tracks: MutableList<Track>) {
+        val fields = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE)
+        val pending = ArrayDeque<String>().apply { add(rootId) }
+        val visited = HashSet<String>()
+        val audio = setOf("m4a","m4b","alac","mp3","mp2","flac","wav","ogg","oga","opus","aac","aif","aiff","aifc",
+            "ape","wv","wma","tta","mpc","mpp","dsf","dff","caf","ac3","eac3","dts","tak","oma","au","mka","amr")
+        while (pending.isNotEmpty()) {
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            val parent = pending.removeFirst()
+            if (!visited.add(parent)) continue
+            val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parent)
+            context.contentResolver.query(children, fields, null, null, null)?.use { cursor ->
+                while (cursor.moveToNext()) {
+                    val id = cursor.getString(0) ?: continue
+                    if (cursor.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR) { pending.add(id); continue }
+                    val name = cursor.getString(1) ?: continue
+                    val relative = id.substringAfter(':')
+                    if (relative in indexed || "/$relative" in indexed || name.substringAfterLast('.').lowercase() !in audio) continue
+                    val uri = DocumentsContract.buildDocumentUriUsingTree(tree, id)
+                    val stableId = java.util.UUID.nameUUIDFromBytes(id.toByteArray()).mostSignificantBits.and(Long.MAX_VALUE).or(1L shl 62)
+                    val folder = relative.substringBeforeLast('/', "").trimEnd('/')
+                    val artist = folder.substringBeforeLast('/', "").substringAfterLast('/').ifBlank { "Artista desconhecido" }
+                    tracks.add(Track(stableId, uri, name.substringBeforeLast('.'), artist, artist,
+                        folder.substringAfterLast('/').ifBlank { "Sem álbum" }, 0, 0, 0, 0))
+                }
+            }
+        }
     }
 
     fun albums(tracks: List<Track>): List<Album> = tracks.groupBy { it.albumArtist.trim().lowercase() to it.album.trim().lowercase() }

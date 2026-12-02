@@ -1,5 +1,9 @@
 # Histórico de versões — Cobre Mobile
 
+## 0.49.0-rc.8 — formatos da pasta de música
+
+- A pasta escolhida também é consultada diretamente para incluir arquivos de áudio que o Android não indexou. Inclui o decodificador local e o streaming compatível da rc.7.
+
 ## 0.49.0-rc.7 — formatos locais e streaming
 
 - Inclui o decodificador de áudio em quatro arquiteturas Android e as mudanças de compatibilidade da rc.6.
