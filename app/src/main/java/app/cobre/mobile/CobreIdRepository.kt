@@ -48,6 +48,11 @@ class CobreIdRepository(context: Context) {
     val savedEmail: String get() = prefs.getString("email", "").orEmpty()
     val hasSavedSession: Boolean get() = !readRefreshToken().isNullOrBlank()
 
+    internal suspend fun exchangeCollection(host: String, grant: String, body: JSONObject): JSONObject = withContext(Dispatchers.IO) {
+        check(hasSavedSession && desktopHostId() == host && desktopGrantId() == grant) { "Conecte a biblioteca à Conta Cobre." }
+        requestBlocking("/v1/collection", "POST", body.put("hostId", host).put("grantId", grant))
+    }
+
     fun saveServerUrl(value: String) {
         prefs.edit().putString("server_url", normalizeUrl(value)).apply()
     }

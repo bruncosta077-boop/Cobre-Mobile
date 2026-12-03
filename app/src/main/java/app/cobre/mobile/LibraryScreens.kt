@@ -308,10 +308,12 @@ private fun AlbumCoverWithRepairMenu(album: Album, onRepair: () -> Unit) {
     onQueue: (Track) -> Unit,
     onQueuePlaylist: (List<Track>) -> Unit,
     onDownloadBatch: (List<Track>, String) -> Unit,
+    onSharedCollection: () -> Unit,
 ) {
     val scope=rememberCoroutineScope()
     var expandedPlaylist by remember { mutableStateOf<DesktopPlaylist?>(null) }
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(start=16.dp,end=12.dp,bottom=20.dp)){
+        item { TextButton(onClick = onSharedCollection) { Text("Coleção Cobre ID") } }
         if (desktopPlaylists.isNotEmpty()) {
             item {
                 Text("Playlists do computador", color = Tx, style = MaterialTheme.typography.titleMedium,

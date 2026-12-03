@@ -34,7 +34,7 @@ class PlayerController(context: Context) {
     val state: StateFlow<NowPlaying> = mutableState.asStateFlow()
     private var controller: MediaController? = null
     private var queue: List<Track> = emptyList()
-    private data class PendingPlay(val tracks: List<Track>, val index: Int, val inOrder: Boolean)
+    private data class PendingPlay(val tracks: List<Track>, val index: Int, val inOrder: Boolean, val positionMs: Long)
     private var pendingPlay: PendingPlay? = null
     private val playbackPrefs = appContext.getSharedPreferences("cobre-playback-state", Context.MODE_PRIVATE)
     private var restoring = false
@@ -52,7 +52,7 @@ class PlayerController(context: Context) {
             runCatching { future.get() }.onSuccess { mediaController ->
                 controller = mediaController
                 mediaController.addListener(listener)
-                pendingPlay?.let { (tracks, index, inOrder) -> startPlayback(tracks, index, inOrder) }
+                pendingPlay?.let { (tracks, index, inOrder, positionMs) -> startPlayback(tracks, index, inOrder, positionMs) }
                 pendingPlay = null
                 if (mediaController.mediaItemCount == 0) restoreQueue(mediaController)
                 else sync(mediaController)
@@ -69,12 +69,12 @@ class PlayerController(context: Context) {
 
     private fun mediaItem(track: Track) = mobileMediaItem(track, artworkUri(track))
 
-    private fun applyQueue(tracks: List<Track>, index: Int) {
+    private fun applyQueue(tracks: List<Track>, index: Int, positionMs: Long = 0) {
         if (tracks.isEmpty()) return
         val player = controller ?: return
         queue = tracks.toList()
         restoring = true
-        player.setMediaItems(queue.map(::mediaItem), index.coerceIn(0, queue.lastIndex), 0)
+        player.setMediaItems(queue.map(::mediaItem), index.coerceIn(0, queue.lastIndex), positionMs.coerceAtLeast(0))
         player.prepare(); player.play()
         restoring = false
         sync(player, forceSave = true)
@@ -225,16 +225,32 @@ class PlayerController(context: Context) {
     fun play(tracks: List<Track>, index: Int = 0) = startPlayback(tracks, index, inOrder = false)
 
     fun playInOrder(tracks: List<Track>, index: Int) = startPlayback(tracks, index, inOrder = true)
+    internal fun resumeFromCollection(tracks: List<Track>, index: Int, positionMs: Long) =
+        startPlayback(tracks, index, inOrder = true, positionMs)
 
-    private fun startPlayback(tracks: List<Track>, index: Int, inOrder: Boolean) {
+    private fun startPlayback(tracks: List<Track>, index: Int, inOrder: Boolean, positionMs: Long = 0L) {
         if (tracks.isEmpty()) return
         val player = controller
         if (player == null) {
-            pendingPlay = PendingPlay(tracks.toList(), index, inOrder)
+            pendingPlay = PendingPlay(tracks.toList(), index, inOrder, positionMs)
             return
         }
         if (inOrder) player.shuffleModeEnabled = false
-        applyQueue(tracks, index)
+        applyQueue(tracks, index, positionMs)
+    }
+
+    internal fun collectionPlayback(host: String): CollectionPlayback? {
+        val player = controller ?: return null
+        if (!player.isPlaying) return null
+        fun id(track: Track): Int? = (track.sourceUri ?: track.uri).desktopStreamId().takeIf { track.desktopHostId == host }
+        val index = player.currentMediaItemIndex
+        val current = queue.getOrNull(index)?.let(::id) ?: return null
+        val ids = if (queue.size <= 1000) queue.mapNotNull(::id) else emptyList()
+        return CollectionPlayback(
+            if (ids.size == queue.size) ids else listOf(current),
+            if (ids.size == queue.size) index else 0,
+            player.currentPosition.coerceIn(0L, 604_800_000L),
+        )
     }
     fun playAt(index: Int) { controller?.let { if (index in queue.indices) { it.seekToDefaultPosition(index); it.play() } } }
     fun addToQueue(track: Track) = addToQueue(listOf(track))

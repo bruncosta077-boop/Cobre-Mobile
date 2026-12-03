@@ -396,6 +396,55 @@ class MainActivity:ComponentActivity(){
     }
     val desktopOrigin = settings.desktopUrl.orEmpty()
     val hasDesktopGrant = accountRepo.desktopGrantId() != null
+    val collectionHost = accountRepo.desktopHostId()
+    val collectionGrant = accountRepo.desktopGrantId()
+    val collectionOrigin = accountRepo.serverUrl
+    val shared = remember(collectionOrigin, account.email, collectionHost, collectionGrant) {
+        if (collectionOrigin.isNotBlank() && account.email.isNotBlank() && collectionHost != null && collectionGrant != null)
+            SharedCollection(context, "$collectionOrigin|${account.email}|$collectionHost|$collectionGrant")
+        else null
+    }
+    var showSharedCollection by remember(shared) { mutableStateOf(false) }
+    BackHandler(enabled = page == Page.Collections && showSharedCollection && !fullPlayer) { showSharedCollection = false }
+    val canSyncCollection = account.signedIn || account.sessionSaved
+    LaunchedEffect(shared, canSyncCollection, shared?.requested, showSharedCollection) {
+        if (shared != null && collectionHost != null && collectionGrant != null && canSyncCollection) {
+            shared.sync({ accountRepo.exchangeCollection(collectionHost, collectionGrant, it) })
+        }
+    }
+    LaunchedEffect(shared, canSyncCollection) {
+        if (shared == null || collectionHost == null || collectionGrant == null || !canSyncCollection) return@LaunchedEffect
+        while (true) {
+            delay(12_000)
+            shared.sync({ accountRepo.exchangeCollection(collectionHost, collectionGrant, it) },
+                player.collectionPlayback(collectionHost))
+        }
+    }
+    fun sharedTrackId(track: Track): Int? = (track.sourceUri ?: track.uri).desktopStreamId()
+        .takeIf { collectionHost != null && track.desktopHostId == collectionHost }
+    val sharedTracks = remember(collectionHost, IdentityKey(desktopTracks, offlineTracks)) {
+        (desktopTracks + offlineTracks).mapNotNull { track -> sharedTrackId(track)?.let { it to track } }.toMap()
+    }
+    val sharedTracksForDisplay = remember(sharedTracks) {
+        sharedTracks.map { (id, track) -> CollectionTrack(id, track.title, track.artist) }
+    }
+    val sharedAlbumsForDisplay = remember(sharedTracks) {
+        sharedTracks.entries.filter { it.value.albumEditionId != null }.groupBy { it.value.albumEditionId.orEmpty() }
+            .map { (id, entries) ->
+                val track = entries.first().value
+                CollectionAlbum(id, track.album, track.albumArtist,
+                    entries.sortedWith(compareBy({ it.value.discNumber }, { it.value.trackNumber })).map { it.key })
+            }
+    }
+    val pinnedPlaylists = shared?.playlists.orEmpty().filter { it.id in shared?.pinned.orEmpty() }
+    LaunchedEffect(shared, pinnedPlaylists, IdentityKey(desktopTracks), offlineReady, canSyncCollection, desktopCatalogResponseMs != null) {
+        if (!offlineReady || pinnedPlaylists.isEmpty() || !canSyncCollection || desktopCatalogResponseMs == null) return@LaunchedEffect
+        val remote = desktopTracks.mapNotNull { track -> sharedTrackId(track)?.let { it to track } }.toMap()
+        val pending = pinnedPlaylists.flatMap { it.trackIds }.mapNotNull(remote::get)
+        if (pending.isEmpty()) return@LaunchedEffect
+        while (activeBatchLabel != null || activeDownload != null) delay(400)
+        downloadTracksBatch(pending, "playlists offline")
+    }
     Column(Modifier.fillMaxSize().background(Bg).statusBarsPadding()){
          if(fullPlayer&&playback.hasItem) PlayerPage(playback,player,accountRepo,desktopOrigin,hasDesktopGrant,settings.vinylPlayer,settings.dynamicAlbumColors,coverArtwork,accountRepo.currentDesktopGrantToken(),settings::saveVinylPlayer,{fullPlayer=false},{queueOpenedFromPlayer=true;fullPlayer=false;navigateTo(Page.Queue,false)},{player.pause()},{track->coverSearchAlbum=Album(track.albumArtist.ifBlank{track.artist},track.album,track.year,listOf(track))},collections,{selectedAlbum->albumInfoAlbum=selectedAlbum},settings.progressStyle,settings::saveProgressStyle)
         else {
@@ -423,9 +472,22 @@ class MainActivity:ComponentActivity(){
                             { selectedAlbum -> repairAlbum = selectedAlbum },playback.queue.getOrNull(playback.currentIndex)?.uri)
                     }
                     Page.Queue->QueuePage(playback,player,collections)
-                    Page.Collections->CollectionsPage(
+                    Page.Collections -> if (showSharedCollection && shared != null) {
+                        SharedCollectionScreen(shared, sharedTracksForDisplay, sharedAlbumsForDisplay,
+                            desktopPlaylists.map { playlist -> CollectionPlaylist(playlist.id, playlist.name, playlist.tracks.mapNotNull(::sharedTrackId)) },
+                            onPlay = { ids, index, position ->
+                                if (sharedTracks[ids.getOrNull(index)] == null) {
+                                    Toast.makeText(context, "A faixa está indisponível nesta biblioteca.", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    val queue = ids.mapNotNull(sharedTracks::get)
+                                    player.resumeFromCollection(queue, ids.take(index).count(sharedTracks::containsKey), position)
+                                }
+                            },
+                            onClose = { showSharedCollection = false }, allowDownloads = true)
+                    } else CollectionsPage(
                         collections, desktopPlaylists, desktopPlaylistsLimited, player::play, player::playInOrder, player::addToQueue,
                         player::addToQueue, ::downloadTracksBatch,
+                        onSharedCollection = { if (shared == null) navigateTo(Page.Account, false) else showSharedCollection = true },
                     )
                     Page.Account->AccountPage(accountRepo,account,settings.desktopUrl.orEmpty(),desktopStatus,desktopTracks.size,{account=it},{settings.requireSecureDesktopAccess();desktopAuthorizationRevision++},onAccountDeleted={
                         if(playback.playing&&playback.queue.getOrNull(playback.currentIndex)?.uri?.scheme=="http")player.toggle()

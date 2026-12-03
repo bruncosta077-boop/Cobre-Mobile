@@ -1,5 +1,10 @@
 # Cobre Mobile — status
 
+## 0.59.0 — Coleção Cobre ID
+
+- Favoritos, playlists, retomada e histórico compartilhados com Server 1.9.0 e Desktop 3.32.0.
+- Alterações da coleção ficam pendentes quando o Server está offline. Playlists marcadas para uso offline baixam faixas que ainda faltam enquanto o Mobile estiver aberto.
+
 ## 0.58.0 — atualização incremental
 
 - Com Desktop 3.31.0, atualiza as faixas e playlists da conexão atual a partir das mudanças. Revisões incompatíveis voltam automaticamente ao catálogo completo.

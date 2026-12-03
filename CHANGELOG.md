@@ -1,5 +1,11 @@
 # Histórico de versões — Cobre Mobile
 
+## 0.59.0 — Coleção Cobre ID
+
+- Abra **Minha coleção → Coleção Cobre ID** para ver os favoritos e ouvidos recentes da conta e retomar a reprodução por fila e posição.
+- Crie, renomeie e reordene playlists compartilhadas. As edições ficam disponíveis para sincronização após voltar à rede.
+- Use **Baixar** para manter as faixas da playlist disponíveis offline. Enquanto o app estiver aberto, mudanças na lista baixam as faixas disponíveis que ainda faltam.
+
 ## 0.58.0 — atualização incremental da biblioteca
 
 - Ao atualizar a biblioteca do Desktop 3.31.0 ou superior, o Mobile aplica as mudanças às faixas e playlists que já carregou.
