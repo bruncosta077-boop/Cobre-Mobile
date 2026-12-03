@@ -1,5 +1,10 @@
 # Histórico de versões — Cobre Mobile
 
+## 0.55.0 — caminho do áudio
+
+- Toque no formato no player ou abra **Caminho do áudio** no menu de três pontos. O visor separa o arquivo, a conversão para FLAC, a entrada do player, os efeitos e o formato aberto no Android.
+- A rota ativa vem do AudioTrack. Se ela ainda não foi informada, o visor indica a rota prevista pelo Android.
+
 ## 0.54.0 — revisão de metadados por edição
 
 - Abra **Corrigir metadados** no menu da capa. A busca considera a pasta, os nomes de vários arquivos, a duração e a quantidade de faixas. Também aceita um link de edição do MusicBrainz.

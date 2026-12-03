@@ -114,11 +114,15 @@ internal class SpectrumAudioProcessor : BaseAudioProcessor() {
 
 /** Mesmo comportamento do DefaultRenderersFactory, com o processador de espectro na cadeia de áudio. */
 @UnstableApi
-internal class SpectrumRenderersFactory(context: Context) : DefaultRenderersFactory(context) {
+internal class SpectrumRenderersFactory(context: Context, private val signal: MobileSignalSession) : DefaultRenderersFactory(context) {
     override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
         DefaultAudioSink.Builder(context)
             .setEnableFloatOutput(enableFloatOutput)
             .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
             .setAudioProcessors(arrayOf<AudioProcessor>(SpectrumAudioProcessor()))
+            .setAudioTrackProvider { config, attributes, sessionId, appContext ->
+                DefaultAudioSink.AudioTrackProvider.DEFAULT.getAudioTrack(config, attributes, sessionId, appContext)
+                    .also(signal::observeTrack)
+            }
             .build()
 }

@@ -195,6 +195,7 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
     val currentAlbum=current?.let{Album(it.albumArtist.ifBlank{it.artist},it.album,it.year,listOf(it))}
     var moreActionsExpanded by remember(current?.uri){mutableStateOf(false)}
     var showSpectrum by remember(current?.uri){mutableStateOf(false)}
+    var showAudioPath by remember { mutableStateOf(false) }
     var showPlaylistDialog by remember(current?.uri){mutableStateOf(false)}
     var newPlaylistName by remember(current?.uri){mutableStateOf("")}
     val coverSourceRepository=remember{DesktopLibraryRepository()}
@@ -254,7 +255,9 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
                         if(s.formatLabel.isNotBlank()){
                             val codec=s.formatLabel.substringBefore(" · ")
                             val details=s.formatLabel.substringAfter(" · ","")
-                            Row(Modifier.padding(top=8.dp),verticalAlignment=Alignment.CenterVertically){
+                            Row(Modifier.padding(top=8.dp).clip(RoundedCornerShape(5.dp))
+                                .clickable(enabled=current!=null,onClickLabel="Caminho do áudio"){showAudioPath=true},
+                                verticalAlignment=Alignment.CenterVertically){
                                 Text(codec,color=CobreColors.Creme,fontFamily=CobreMono,fontWeight=FontWeight.Medium,fontSize=10.sp,modifier=Modifier.border(1.dp,CobreColors.Trilho,RoundedCornerShape(5.dp)).padding(horizontal=6.dp,vertical=2.dp))
                                 if(details.isNotBlank())Text(details,color=CobreColors.Pedra,fontFamily=CobreMono,fontWeight=FontWeight.Medium,fontSize=10.5.sp,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.padding(start=8.dp))
                             }
@@ -321,6 +324,8 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
                     PlayerTrayItem(Icons.Default.MoreHoriz,"Mais","Mais ações da faixa",false,albumAccent){moreActionsExpanded=true}
                     DropdownMenu(expanded=moreActionsExpanded,onDismissRequest={moreActionsExpanded=false}){
                         current?.let{track->
+                            DropdownMenuItem(text={Text("Caminho do áudio")},leadingIcon={Icon(Icons.Default.Equalizer,null)},
+                                onClick={moreActionsExpanded=false;showAudioPath=true})
                             DropdownMenuItem(text={Text("Adicionar à playlist")},leadingIcon={Icon(Icons.Default.PlaylistAdd,null)},onClick={moreActionsExpanded=false;showPlaylistDialog=true})
                             DropdownMenuItem(text={Text("Buscar ou trocar capa")},leadingIcon={Icon(Icons.Default.Edit,null)},onClick={moreActionsExpanded=false;onChangeCover(track)})
                         }
@@ -338,6 +343,7 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
         }
         if(showLyrics)LyricsScreen(current,lyrics,lyricsLoading,s.positionMs,s.durationMs,s.playing,albumAccent,player::seekTo,player::previous,player::toggle,player::next,progressStyle,{showLyrics=false})
     }
+    if(showAudioPath&&current!=null)MobileAudioPathDialog(current){showAudioPath=false}
     if(showPlaylistDialog&&current!=null)AlertDialog(
         onDismissRequest={showPlaylistDialog=false},
         title={Text("Adicionar à playlist")},

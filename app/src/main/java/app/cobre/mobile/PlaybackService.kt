@@ -67,6 +67,7 @@ class PlaybackService : MediaSessionService() {
     private var audioBassBoost: BassBoost? = null
     private var audioVirtualizer: Virtualizer? = null
     private var replayGain: ReplayGainAdjustment? = null
+    private val signal = MobileSignalSession()
     private val audioPrefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == "eq_enabled" || key?.startsWith("eq_band_") == true || key == "bass_enabled" || key == "bass_strength" || key == "virtualizer_enabled" || key == "virtualizer_strength") applyAudioEffectsSettings()
         if (key == "replaygain_enabled") applyReplayGain()
@@ -161,6 +162,7 @@ class PlaybackService : MediaSessionService() {
         override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
         override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
             if (!isDesktopStream(dataSpec.uri, isNetwork)) return
+            signal.streams.record(dataSpec.uri, source.responseHeaders)
             synchronized(metricsLock) {
                 activeStreamStartMs = SystemClock.elapsedRealtime()
                 firstByteMs = null
@@ -209,6 +211,7 @@ class PlaybackService : MediaSessionService() {
     @androidx.annotation.OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
+        activeSignalService = this
         val cobreHttpFactory = DefaultHttpDataSource.Factory().setReadTimeoutMs(120_000).setAllowCrossProtocolRedirects(false)
         httpFactory = cobreHttpFactory
         grantSecretPrefs.registerOnSharedPreferenceChangeListener(grantSecretListener)
@@ -222,14 +225,16 @@ class PlaybackService : MediaSessionService() {
         val access = getSharedPreferences("cobre-mobile-local-access", MODE_PRIVATE)
         val desktop = DesktopLibraryRepository()
         val dataSourceFactory = DefaultDataSource.Factory(this, cobreHttpFactory).setTransferListener(streamTransfers)
-        val player = ExoPlayer.Builder(this).setRenderersFactory(SpectrumRenderersFactory(this)).setMediaSourceFactory(DefaultMediaSourceFactory(
+        val player = ExoPlayer.Builder(this).setRenderersFactory(SpectrumRenderersFactory(this, signal)).setMediaSourceFactory(DefaultMediaSourceFactory(
                 androidx.media3.datasource.ResolvingDataSource.Factory(dataSourceFactory) { spec ->
                     val origin = access.getString("desktop_library_url", "").orEmpty()
                     val uri = spec.uri
                     val pairedStream = uri.desktopStreamId() != null &&
                         desktop.belongsToDesktop(uri, origin)
                     val chosen = if (pairedStream) offline.localCopy(uri, account.desktopHostId()) ?: uri else uri
-                    spec.withUri(compatibleAudio.resolve(chosen))
+                    val resolved = compatibleAudio.resolve(chosen)
+                    signal.recordPreparation(uri, chosen, resolved)
+                    spec.withUri(resolved)
                 },
                 DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true)
                     .setMp3ExtractorFlags(Mp3Extractor.FLAG_ENABLE_INDEX_SEEKING)
@@ -281,6 +286,7 @@ class PlaybackService : MediaSessionService() {
             }
         })
         player.addAnalyticsListener(audioSessionListener)
+        player.addAnalyticsListener(signal.audio)
         setMediaNotificationProvider(DefaultMediaNotificationProvider.Builder(this).build().apply { setSmallIcon(R.drawable.ic_stat_cobre) })
         // Mesma fábrica HTTP do áudio: capas do Desktop recebem o Authorization atual. A sessão já guarda a última capa em cache.
         val bitmapLoader = DataSourceBitmapLoader(
@@ -466,6 +472,7 @@ class PlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
 
     override fun onDestroy() {
+        if (activeSignalService === this) activeSignalService = null
         grantSecretPrefs.unregisterOnSharedPreferenceChangeListener(grantSecretListener)
         audioPrefs.unregisterOnSharedPreferenceChangeListener(audioPrefsListener)
         grantRefreshJob?.cancel()
@@ -479,7 +486,36 @@ class PlaybackService : MediaSessionService() {
         super.onDestroy()
     }
 
+    private fun audioPathFor(track: Track): MobileSignalView? {
+        val current = session?.player ?: return null
+        if (current.currentMediaItem?.localConfiguration?.uri != track.uri) return null
+        val preparation = signal.preparationFor(track.uri)
+        val remote = signal.streams.forUri(track.uri).takeUnless {
+            preparation == MobilePreparation.OFFLINE || preparation == MobilePreparation.OFFLINE_FLAC
+        }
+        val effects = buildList {
+            if (runCatching { audioEqualizer?.enabled == true }.getOrDefault(false)) add("Equalizador")
+            if (runCatching { audioBassBoost?.enabled == true }.getOrDefault(false)) add("Reforço de graves")
+            if (runCatching { audioVirtualizer?.enabled == true }.getOrDefault(false)) add("Virtualização")
+            if (audioPrefs.getBoolean("replaygain_enabled", false) && replayGain != null) add("ReplayGain")
+        }
+        return MobileSignalView(
+            source = remote?.source, pipeline = signal.audio.forItem(current.currentMediaItem?.mediaId),
+            output = signal.audio.output, activeDevice = signal.activeDevice(),
+            preparation = preparation?.label ?: when {
+                remote?.converted == true -> "Convertido para FLAC no Desktop"
+                remote?.converted == false -> "Transmitido pelo Desktop no formato original"
+                track.uri.scheme == "file" && track.sourceUri != null -> "Cópia offline"
+                else -> null
+            },
+            effects = effects,
+        )
+    }
+
     companion object {
+        @Volatile private var activeSignalService: PlaybackService? = null
+        internal fun audioPath(track: Track): MobileSignalView? = activeSignalService?.audioPathFor(track)
+
         const val METRICS_PREFS = "cobre-stream-metrics"
         const val AUDIO_PREFS = "cobre-mobile-audio"
         const val METRIC_WINDOW_MS = 5_000L
