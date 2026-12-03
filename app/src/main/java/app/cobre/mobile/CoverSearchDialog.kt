@@ -58,8 +58,13 @@ internal fun CoverSearchDialog(album: Album, repository: CoverArtworkRepository,
                 CoverActionRow("Escolher imagem do celular", "Usar uma imagem JPG, PNG ou WebP deste aparelho", enabled = !saving) { imagePicker.launch("image/*") }
                 if (album.tracks.firstOrNull()?.let(repository::coverFile) != null) {
                     CoverActionRow("Restaurar capa original", "Remover a capa personalizada", enabled = !saving) {
-                        repository.resetCover(album.tracks.first())
-                        onDismiss()
+                        saving = true
+                        scope.launch {
+                            try { repository.resetCover(album.tracks.first()); onDismiss() }
+                            catch (canceled: kotlinx.coroutines.CancellationException) { throw canceled }
+                            catch (_: Exception) { message = "Não foi possível restaurar a capa original." }
+                            finally { saving = false }
+                        }
                     }
                 }
                 if (loading) Row(Modifier.fillMaxWidth().padding(vertical = 28.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {

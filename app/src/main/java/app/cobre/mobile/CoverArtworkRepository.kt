@@ -20,16 +20,18 @@ data class CoverCandidate(val source: String, val bytes: ByteArray)
 class CoverArtworkRepository(context: Context) {
     private val app = context.applicationContext
     private val prefs = app.getSharedPreferences("cobre-mobile-cover-art", Context.MODE_PRIVATE)
+    private val corrections = AlbumCorrections(app)
 
     fun coverFile(track: Track): File? {
         val key = albumKey(track.albumArtist.ifBlank { track.artist }, track.album)
-        return prefs.getString(key, null)?.let(::File)?.takeIf { it.isFile && it.length() > 0 }
+        return prefs.getString(key, null)?.let(::File)?.takeIf { it.isFile && it.length() > 0 } ?: corrections.reviewCover(track)
     }
 
-    suspend fun search(artist: String, album: String): List<CoverCandidate> = withContext(Dispatchers.IO) {
+    suspend fun search(artist: String, album: String, limit: Int = MAX_CANDIDATES, preferredYear: Int = 0): List<CoverCandidate> = withContext(Dispatchers.IO) {
         if (artist.isBlank() || album.isBlank()) return@withContext emptyList()
         val found = linkedMapOf<String, CoverCandidate>()
         val artistNorm = norm(artist); val albumNorm = norm(album)
+        val maximum = limit.coerceIn(1, MAX_CANDIDATES)
 
         val itunes = runCatching {
             requestJson("https://itunes.apple.com/search?entity=album&limit=30&country=us&term=" + encode("$artist $album")) as? JSONObject
@@ -38,13 +40,14 @@ class CoverArtworkRepository(context: Context) {
         if (results != null) for (i in 0 until results.length()) {
             val result = results.optJSONObject(i) ?: continue
             if (norm(result.optString("collectionName")) != albumNorm || norm(result.optString("artistName")) != artistNorm) continue
+            if (preferredYear > 0 && result.optString("releaseDate").take(4).toIntOrNull() != preferredYear) continue
             val art = result.optString("artworkUrl100").takeIf(String::isNotBlank) ?: continue
             val full = art.replace(Regex("/\\d+x\\d+bb\\."), "/1000x1000bb.")
             addCandidate(found, full, "Apple Music")
-            if (found.size >= MAX_CANDIDATES) break
+            if (found.size >= maximum) break
         }
 
-        if (found.size < MAX_CANDIDATES) runCatching {
+        if (found.size < maximum) runCatching {
             val query = "release:\"${album.replace("\"", "")}\" AND artist:\"${artist.replace("\"", "")}\""
             val mb = requestMusicBrainz("https://musicbrainz.org/ws/2/release/?query=${encode(query)}&limit=8&fmt=json") as? JSONObject
             val releases = mb?.optJSONArray("releases") ?: return@runCatching
@@ -52,6 +55,7 @@ class CoverArtworkRepository(context: Context) {
                 for (i in 0 until releases.length()) {
                     val release = releases.optJSONObject(i) ?: continue
                     if (norm(release.optString("title")) != albumNorm) continue
+                    if (preferredYear > 0 && release.optString("date").take(4).toIntOrNull() != preferredYear) continue
                     val credits = release.optJSONArray("artist-credit") ?: continue
                     val creditMatches = (0 until credits.length()).any { index ->
                         val credit = credits.optJSONObject(index) ?: return@any false
@@ -62,7 +66,7 @@ class CoverArtworkRepository(context: Context) {
                 }
             }.take(8)
             ids.forEach { id ->
-                if (found.size < MAX_CANDIDATES) addCandidate(found, "https://coverartarchive.org/release/$id/front-500", "Cover Art Archive")
+                if (found.size < maximum) addCandidate(found, "https://coverartarchive.org/release/$id/front-500", "Cover Art Archive")
             }
         }
         found.values.toList()
@@ -124,7 +128,8 @@ class CoverArtworkRepository(context: Context) {
         } finally { bitmap.recycle() }
     }
 
-    fun resetCover(track: Track) {
+    suspend fun resetCover(track: Track) = withContext(Dispatchers.IO) {
+        corrections.resetReviewCover(track)
         val key = albumKey(track.albumArtist.ifBlank { track.artist }, track.album)
         val file = coverFile(track)
         val root = File(app.filesDir, "album-art").canonicalFile

@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.FactCheck
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -71,7 +72,7 @@ private val desktopAccents=listOf(
 )
 
 @Composable
-fun SettingsPage(settings:MobileSettings,folderUri:String?,desktopStatus:String,desktopTrackCount:Int,offlineStorage:OfflineStorageSummary,offlineClearBusy:Boolean,offlineClearMessage:String,backupStatus:String,backupBusy:Boolean,onExportBackup:()->Unit,onImportBackup:()->Unit,updateStatus:String,playDistribution:Boolean,updateBusy:Boolean,updateProgress:Int,updateReady:Boolean,onPickFolder:()->Unit,onClearFolder:()->Unit,onClearOffline:()->Unit,onOpenAccount:()->Unit,onRetryDesktop:()->Unit,onCheckUpdates:()->Unit,onInstallUpdate:()->Unit){
+fun SettingsPage(settings:MobileSettings,folderUri:String?,desktopStatus:String,desktopTrackCount:Int,offlineStorage:OfflineStorageSummary,offlineClearBusy:Boolean,offlineClearMessage:String,backupStatus:String,backupBusy:Boolean,onExportBackup:()->Unit,onImportBackup:()->Unit,updateStatus:String,playDistribution:Boolean,updateBusy:Boolean,updateProgress:Int,updateReady:Boolean,onPickFolder:()->Unit,onClearFolder:()->Unit,onClearOffline:()->Unit,onOpenAccount:()->Unit,onRetryDesktop:()->Unit,onCheckUpdates:()->Unit,onInstallUpdate:()->Unit,onReviewLibrary:()->Unit={}){
     val context=LocalContext.current
     val audio=context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     var showReleaseNotes by remember{mutableStateOf(false)}
@@ -159,6 +160,10 @@ fun SettingsPage(settings:MobileSettings,folderUri:String?,desktopStatus:String,
                             }
                             Text("A biblioteca passa a mostrar somente músicas dentro da pasta escolhida.",color=CobreColors.Pedra,style=MaterialTheme.typography.bodySmall,modifier=Modifier.padding(top=8.dp))
                         }}
+                        CobreSectionLabel("Organização", Modifier.padding(top = 14.dp))
+                        CobreCard {
+                            CobreActionRow(Icons.Default.FactCheck, "Revisar biblioteca", "Datas, capas, numeração e possíveis cópias.", onClick = onReviewLibrary)
+                        }
                         CobreSectionLabel("Downloads offline",Modifier.padding(top=14.dp))
                         CobreCard{Column(Modifier.padding(vertical=8.dp)){
                             Text("${offlineStorage.trackCount} faixas · ${formatStorage(offlineStorage.usedBytes)} de ${formatStorage(offlineStorage.limitBytes)}",color=CobreColors.Creme,fontWeight=FontWeight.SemiBold)

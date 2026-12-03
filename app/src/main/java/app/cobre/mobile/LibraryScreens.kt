@@ -101,7 +101,7 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 
 @Composable internal fun LibraryPage(tracks:List<Track>,library:LocalLibrary,collections:LibraryCollections,offlineTracks:List<Track>,downloadMessage:String,downloadProgress:Int,activeDownload:String?,onDownload:(Track)->Unit,onDownloadBatch:(List<Track>,String)->Unit,tab:LibraryTab,query:String,album:Album?,artist:Artist?,source:LibrarySource,sourceCounts:Map<LibrarySource,Int>,desktopStatus:String,onOpenConnections:()->Unit,onSource:(LibrarySource)->Unit,onTab:(LibraryTab)->Unit,onAlbum:(Album)->Unit,onArtist:(Artist)->Unit,onBack:()->Unit,onPlay:(List<Track>,Int)->Unit,onQueue:(Track)->Unit,onSearchCovers:(Album)->Unit,onAlbumInfo:(Album)->Unit,onRepair:(Album)->Unit,currentUri:Uri?=null,albumGridState:LazyGridState=rememberLazyGridState(),albumLayout:MobileAlbumLayout=MobileAlbumLayout.Square,
     selectedRecord:String?=null,onRecordSelected:(String)->Unit={},albumOrder:AlbumOrder=AlbumOrder.Artist,
-    onAlbumOrder:(AlbumOrder)->Unit={}){
+    onAlbumOrder:(AlbumOrder)->Unit={}, onReviewLibrary:()->Unit={}){
     var pendingDates by androidx.compose.runtime.saveable.rememberSaveable(artist?.name) { mutableStateOf(false) }
     val recordMotion = artist == null && tab == LibraryTab.Albums &&
         albumLayout == MobileAlbumLayout.Records && animationsEnabled()
@@ -193,7 +193,7 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
                 }
             }
             val orderAction: (@Composable () -> Unit)? = if (tab == LibraryTab.Albums && !filtered.isEmpty()) {
-                { AlbumOrderMenu(albumOrder, onAlbumOrder, libraryViews?.pending?.size ?: 0, pendingDates, { pendingDates = it }) }
+                { AlbumOrderMenu(albumOrder, onAlbumOrder, libraryViews?.pending?.size ?: 0, pendingDates, { pendingDates = it }, onReview = onReviewLibrary) }
             } else null
             CobreTabs(listOf("Álbuns","Artistas","Faixas"), tab.ordinal, if (orderAction == null) "${filtered.size} faixas" else null,
                 Modifier.padding(top = 4.dp), trailingAction = orderAction) { onTab(LibraryTab.entries[it]) }
@@ -223,7 +223,7 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 @Composable
 private fun AlbumOrderMenu(
     order: AlbumOrder, onOrder: (AlbumOrder) -> Unit, pending: Int, showPending: Boolean,
-    onPending: (Boolean) -> Unit, allowOrdering: Boolean = true,
+    onPending: (Boolean) -> Unit, allowOrdering: Boolean = true, onReview: (() -> Unit)? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box {
@@ -241,6 +241,13 @@ private fun AlbumOrderMenu(
                     text = { Text(if (showPending) "Ver discografia" else "Datas a confirmar ($pending)") },
                     leadingIcon = { Icon(Icons.Default.Event, null) },
                     onClick = { expanded = false; onPending(!showPending) },
+                )
+            }
+            if (onReview != null) {
+                DropdownMenuItem(
+                    text = { Text("Revisar biblioteca") },
+                    leadingIcon = { Icon(Icons.Default.FactCheck, null) },
+                    onClick = { expanded = false; onReview() },
                 )
             }
         }

@@ -1,5 +1,10 @@
 # Cobre Mobile — status
 
+## 0.64.0 — Revisão da biblioteca
+
+- A revisão concentra anos, numeração, capas e possíveis cópias. Edições e discos múltiplos são avaliados sem juntar arquivos automaticamente.
+- Lotes de até 20 álbuns mostram as correções antes de salvar. A última aplicação pode ser desfeita após reiniciar o app.
+
 ## 0.63.1 — Gestos no carrossel
 
 - O carrossel acompanha arrastes longos, com aceleração nas bordas e desaceleração breve em deslizes rápidos.

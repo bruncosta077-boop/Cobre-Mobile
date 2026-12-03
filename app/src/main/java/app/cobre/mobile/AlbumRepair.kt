@@ -3,7 +3,13 @@ package app.cobre.mobile
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.io.File
+import java.security.MessageDigest
+import java.util.UUID
 import java.text.Normalizer
 import kotlin.math.abs
 
@@ -18,9 +24,12 @@ internal data class TrackCorrection(val title: String, val artist: String, val a
 }
 
 internal class AlbumCorrections(context: Context) {
-    private val prefs = context.getSharedPreferences("cobre-mobile-metadata", Context.MODE_PRIVATE)
+    private val prefs = context.applicationContext.getSharedPreferences("cobre-mobile-metadata", Context.MODE_PRIVATE)
+    private val reviewFolder = File(context.applicationContext.filesDir, "album-art/review")
+
     suspend fun load(): Map<String, TrackCorrection> = withContext(Dispatchers.IO) {
         prefs.all.mapNotNull { (key, raw) ->
+            if (key == journalKey || key.startsWith(artworkPrefix)) return@mapNotNull null
             runCatching {
                 val j = JSONObject(raw as String)
                 key to TrackCorrection(j.getString("title"),j.getString("artist"),j.getString("album"),j.getString("albumArtist"),
@@ -28,17 +37,119 @@ internal class AlbumCorrections(context: Context) {
             }.getOrNull()
         }.toMap()
     }
-    suspend fun save(changes: Map<String, TrackCorrection>) = withContext(Dispatchers.IO) {
+
+    suspend fun save(changes: Map<String, TrackCorrection>) = write {
         val edit = prefs.edit()
         changes.forEach { (key, tags) -> edit.putString(key, tags.toJson()) }
         check(edit.commit()) { "Não foi possível salvar as correções no celular." }
     }
-    suspend fun remove(keys: Set<String>) = withContext(Dispatchers.IO) {
+
+    suspend fun remove(keys: Set<String>) = write {
         val edit = prefs.edit()
         keys.forEach(edit::remove)
         check(edit.commit()) { "Não foi possível remover as correções." }
     }
+
+    fun canUndoReview(): Boolean = prefs.contains(journalKey)
+
+    fun reviewCover(track: Track): File? = safeFile(prefs.getString(artworkKey(track.albumGroupKey()), null))
+        ?.takeIf { it.isFile && it.length() > 0 }
+
+    suspend fun resetReviewCover(track: Track) = write {
+        val key = artworkKey(track.albumGroupKey())
+        if (prefs.contains(key)) {
+            check(prefs.edit().remove(key).commit()) { "Não foi possível restaurar a capa." }
+            pruneArtwork()
+        }
+    }
+
+    suspend fun applyReview(changes: Map<String, TrackCorrection>, covers: Map<String, CoverCandidate>): Int = write {
+        val next = changes.mapValues { it.value.toJson() }.toMutableMap()
+        try {
+            if (covers.isNotEmpty()) {
+                check(reviewFolder.isDirectory || reviewFolder.mkdirs()) { "Não foi possível criar o cache de capas." }
+                for ((albumKey, candidate) in covers) {
+                    val file = File(reviewFolder, UUID.randomUUID().toString() + ".jpg")
+                    file.writeBytes(candidate.bytes)
+                    next[artworkKey(albumKey)] = file.name
+                }
+            }
+            val undo = next.mapNotNull { (key, value) ->
+                val previous = prefs.getString(key, null)
+                if (previous == value) null else ReviewJournalItem(key, previous, value)
+            }
+            if (undo.isEmpty()) return@write 0
+            val serialized = encodeReviewJournal(undo)
+            val edit = prefs.edit().putString(journalKey, serialized)
+            undo.forEach { edit.putString(it.key, it.applied) }
+            check(edit.commit()) { "Não foi possível salvar o lote." }
+        } catch (failure: Exception) {
+            // A failed write may already be reflected in the in-memory preference snapshot.
+            pruneArtwork()
+            throw failure
+        }
+        pruneArtwork()
+        next.size
+    }
+
+    suspend fun undoReview(): Set<String> = write {
+        val journal = readJournal()
+        val restored = restorableReviewItems(journal) { prefs.getString(it, null) }
+        val edit = prefs.edit().remove(journalKey)
+        for ((key, previous) in restored) {
+            if (previous == null) edit.remove(key) else edit.putString(key, previous)
+        }
+        check(edit.commit()) { "Não foi possível desfazer o lote." }
+        pruneArtwork()
+        restored.mapNotNull { it.key.takeUnless { key -> key.startsWith(artworkPrefix) } }.toSet()
+    }
+
+    private fun readJournal() = decodeReviewJournal(prefs.getString(journalKey, null))
+
+    private fun pruneArtwork() {
+        val inUse = prefs.all.mapNotNull { (key, value) ->
+            (value as? String)?.takeIf { key.startsWith(artworkPrefix) }
+        }.toMutableSet()
+        readJournal().forEach { if (it.key.startsWith(artworkPrefix)) it.before?.let(inUse::add) }
+        reviewFolder.listFiles()?.forEach { file ->
+            if (imageName.matches(file.name) && file.name !in inUse) file.delete()
+        }
+    }
+
+    private fun safeFile(name: String?) = name?.takeIf(imageName::matches)?.let { File(reviewFolder, it) }
+
+    private fun artworkKey(albumKey: String) = artworkPrefix + MessageDigest.getInstance("SHA-256")
+        .digest(albumKey.toByteArray()).joinToString("") { "%02x".format(it) }
+
+    private suspend fun <T> write(action: () -> T): T =
+        withContext(Dispatchers.IO) { writes.withLock { action() } }
+
+    private companion object {
+        const val journalKey = "review:last-applied-batch"
+        const val artworkPrefix = "review:cover:"
+        val imageName = Regex("[a-f0-9-]{36}\\.jpg")
+        val writes = Mutex()
+    }
 }
+
+internal data class ReviewJournalItem(val key: String, val before: String?, val applied: String)
+
+internal fun encodeReviewJournal(entries: List<ReviewJournalItem>) = JSONArray().apply {
+    entries.forEach { entry ->
+        put(JSONObject().put("key", entry.key).put("before", entry.before ?: JSONObject.NULL).put("after", entry.applied))
+    }
+}.toString()
+
+internal fun decodeReviewJournal(input: String?): List<ReviewJournalItem> = if (input == null) emptyList() else runCatching {
+    val array = JSONArray(input)
+    List(array.length()) { i ->
+        val row = array.getJSONObject(i)
+        ReviewJournalItem(row.getString("key"), if (row.isNull("before")) null else row.getString("before"), row.getString("after"))
+    }
+}.getOrDefault(emptyList())
+
+internal fun restorableReviewItems(journal: List<ReviewJournalItem>, current: (String) -> String?) =
+    journal.filter { current(it.key) == it.applied }
 
 private val leadingNumber = Regex("^(?:(?:disc|disk|cd)\\s*\\d+[-_ .]+)?(?:\\d{1,3})(?:[ ._–-]+)", RegexOption.IGNORE_CASE)
 private val genericTitle = Regex("^(?:(?:track|faixa|audio|música|untitled|sem título)[ _.-]*\\d*|\\d+)$", RegexOption.IGNORE_CASE)
@@ -120,11 +231,16 @@ internal fun repairAssignments(inputs: List<RepairInput>, reference: List<AlbumI
 }
 
 internal fun Track.repairInput(): RepairInput {
-    val filename = displayName.ifBlank { title }.substringBeforeLast('.')
+    val (fileDisc, fileNumber) = filenameTrackPosition(useTitleFallback = true) ?: (0 to 0)
+    return RepairInput(repairHints(this), durationMs, discNumber.takeIf { it > 0 } ?: fileDisc,
+        trackNumber.takeIf { it > 0 } ?: fileNumber)
+}
+
+internal fun Track.filenameTrackPosition(useTitleFallback: Boolean = false): Pair<Int, Int>? {
+    val filename = displayName.ifBlank { if (useTitleFallback) title else "" }.substringBeforeLast('.')
     val numbered = Regex("^(?:(?:cd|disc|disk|disco)\\s*(\\d{1,3})[ ._–-]+)?(?:(?:track|faixa)[ ._–-]*)?(\\d{1,3})(?:[ ._–-]+|$)", RegexOption.IGNORE_CASE)
-        .find(filename)
-    val fileDisc = numbered?.groupValues?.get(1)?.toIntOrNull()
-    val fileNumber = numbered?.groupValues?.get(2)?.toIntOrNull()
-    return RepairInput(repairHints(this), durationMs, discNumber.takeIf { it > 0 } ?: fileDisc ?: 0,
-        trackNumber.takeIf { it > 0 } ?: fileNumber ?: 0)
+        .find(filename) ?: return null
+    val fileDisc = numbered.groupValues[1].toIntOrNull() ?: 0
+    val fileNumber = numbered.groupValues[2].toIntOrNull()?.takeIf { it > 0 } ?: return null
+    return fileDisc to fileNumber
 }

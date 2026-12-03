@@ -61,7 +61,7 @@ class AlbumInfoRepository {
                     medium.optString("format").takeIf(String::isNotBlank)?.let(formats::add)
                 }
                 add(AlbumEdition(row.optString("id"), row.optString("title"), credit,
-                    row.optString("date"), row.optString("country"), formats.distinct().joinToString(" / "), count))
+                    row.optString("date"), row.optString("country"), formats.distinct().joinToString(" / "), row.optInt("track-count", count)))
             }
         }.sortedWith(compareBy<AlbumEdition>({ if (album.year > 0 && it.date.startsWith(album.year.toString())) 0 else 1 }, { kotlin.math.abs((it.trackCount.takeIf { count -> count > 0 } ?: album.tracks.size) - album.tracks.size) }, { it.date }))
             .take(8)

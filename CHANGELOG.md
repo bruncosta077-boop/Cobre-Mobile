@@ -1,5 +1,11 @@
 # Histórico de versões — Cobre Mobile
 
+## 0.64.0 — Revisão da biblioteca
+
+- Abra **Revisar biblioteca** no menu de ordenação dos álbuns ou em **Configurações → Biblioteca**. O painel reúne anos e numerações pendentes, capas ausentes após verificação e possíveis cópias.
+- Gere uma prévia de até 20 álbuns, confira datas, sequências ou capas sugeridas e aplique as correções escolhidas no Mobile. Casos ambíguos podem ser abertos para revisão manual.
+- Desfaça o último lote mesmo depois de reabrir o Cobre. As correções ficam na biblioteca do Mobile.
+
 ## 0.63.1 — Arraste livre no carrossel
 
 - Deslize por vários discos em um gesto. Segure perto de uma borda para acelerar a passagem, ou solte para parar no disco mais próximo.

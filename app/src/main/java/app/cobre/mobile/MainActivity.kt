@@ -146,6 +146,9 @@ class MainActivity:ComponentActivity(){
     val tracks by produceState<List<Track>?>(null,allTracksIdentity,librarySource){val snapshot=allTracks;value=snapshot?.let{withContext(Dispatchers.Default){selectLibrarySource(it,librarySource)}}}
     val sourceCounts by produceState<Map<LibrarySource,Int>>(emptyMap(),catalogIdentity){value=withContext(Dispatchers.Default){val combined=localTracks.orEmpty()+offlineTracks+desktopTracks;mapOf(LibrarySource.All to selectLibrarySource(combined,LibrarySource.All).size,LibrarySource.Phone to combined.count{it.uri.scheme!="http"&&it.uri.scheme!="file"},LibrarySource.Desktop to combined.count{it.uri.scheme=="http"},LibrarySource.Downloaded to offlineTracks.size)}}
     val desktopLibrary=remember{DesktopLibraryRepository()}
+    var reviewLibraryOpen by remember { mutableStateOf(false) }
+    var reviewUndoAvailable by remember { mutableStateOf(false) }
+    LaunchedEffect(reviewLibraryOpen) { if (reviewLibraryOpen) reviewUndoAvailable = correctionsStore.canUndoReview() }
     val desktopCatalogCache=remember{DesktopCatalogCache(context)}
     var search by remember{mutableStateOf(false)}; var query by remember{mutableStateOf("")}
     var page by remember{mutableStateOf(Page.Library)}; var tab by remember{mutableStateOf(LibraryTab.Albums)}
@@ -172,6 +175,7 @@ class MainActivity:ComponentActivity(){
         }
     }
     val albumInfoRepository=remember{AlbumInfoRepository()}
+    val libraryReview = remember { LibraryReview(context, library, albumInfoRepository, coverArtwork, desktopLibrary) }
     val playback by player.state.collectAsState(); var account by remember{mutableStateOf(AccountUi(email=accountRepo.savedEmail,sessionSaved=accountRepo.hasSavedSession))}; val scope=rememberCoroutineScope()
     var activeDownload by remember{mutableStateOf<String?>(null)}; var downloadProgress by remember{mutableIntStateOf(0)}; var downloadMessage by remember{mutableStateOf("")}
     var activeBatchLabel by remember{mutableStateOf<String?>(null)};var batchTotal by remember{mutableIntStateOf(0)};var batchFinished by remember{mutableIntStateOf(0)};var batchSucceeded by remember{mutableIntStateOf(0)};var downloadBatchJob by remember{mutableStateOf<Job?>(null)}
@@ -494,7 +498,7 @@ class MainActivity:ComponentActivity(){
                                 settings.saveAlbumOrder(order)
                                 selectedRecord = null
                                 albumGridState.requestScrollToItem(0)
-                            })
+                            }, onReviewLibrary = { reviewLibraryOpen = true })
                     }
                     Page.Queue->QueuePage(playback,player,collections)
                     Page.Collections -> if (showSharedCollection && shared != null) {
@@ -589,7 +593,7 @@ class MainActivity:ComponentActivity(){
                             offlineClearBusy=true;offlineClearMessage=""
                             scope.launch{runCatching{offlineStore.clearAll()}.onSuccess{count->offlineClearMessage=if(count==0)"Nenhum download estava salvo." else "$count faixas removidas e espaço liberado."}.onFailure{offlineClearMessage=it.message?:"Não foi possível remover os downloads."};offlineClearBusy=false}
                         }
-                    },{navigateTo(Page.Account,false)},{desktopRefreshKey++},{checkForMobileUpdate(true)},{downloadOrInstallUpdate()})
+                    },{navigateTo(Page.Account,false)},{desktopRefreshKey++},{checkForMobileUpdate(true)},{downloadOrInstallUpdate()}, onReviewLibrary = { reviewLibraryOpen = true })
                 }
             }
             if(playback.hasItem) MiniPlayer(playback,player){fullPlayer=true}
@@ -603,6 +607,59 @@ class MainActivity:ComponentActivity(){
             ))
         }
     }
+    }
+
+    if (reviewLibraryOpen) {
+        val openAlbumFromReview: (Album) -> Unit = { selected ->
+            reviewLibraryOpen = false
+            navigateTo(Page.Library, false)
+            query = ""
+            artist = null
+            album = selected
+        }
+        suspend fun refreshReviewMetadata(affected: Set<String>) {
+            corrections = correctionsStore.load()
+            reviewUndoAvailable = correctionsStore.canUndoReview()
+            CoverArtworkEvents.changed()
+            val replacements = withContext(Dispatchers.Default) {
+                rawTracks.orEmpty().mapNotNull { track ->
+                    val key = track.libraryIdentity()
+                    if (key in affected) key to (corrections[key]?.apply(track) ?: track) else null
+                }.toMap()
+            }
+            player.updateQueueMetadata(replacements)
+            collections.updateTags(replacements)
+        }
+
+        LibraryReviewDialog(allTracks.orEmpty(), libraryReview, reviewUndoAvailable, desktopOrigin,
+            accountRepo.desktopHostId(), accountRepo.currentDesktopGrantToken(),
+            onApply = { approved ->
+                val edits = approved.flatMap { it.changes.entries }.associate { it.key to it.value }
+                val covers = approved.mapNotNull { proposal -> proposal.cover?.let { proposal.album.key to it } }.toMap()
+                val current = withContext(Dispatchers.Default) { allTracks.orEmpty().associateBy(Track::libraryIdentity) }
+                check(edits.all { (key, value) -> current[key]?.reviewTags() == value.before }) {
+                    "A biblioteca mudou. Volte e gere uma nova prévia."
+                }
+                check(withContext(Dispatchers.IO) {
+                    approved.filter { it.cover != null }.all { proposal ->
+                        val anchor = proposal.album.tracks.firstOrNull()?.libraryIdentity()?.let(current::get)
+                        anchor != null && anchor.albumGroupKey() == proposal.album.key && coverArtwork.coverFile(anchor) == null
+                    }
+                }) { "Uma das capas mudou. Volte e gere uma nova prévia." }
+                withContext(kotlinx.coroutines.NonCancellable) {
+                    correctionsStore.applyReview(edits.mapValues { it.value.after }, covers)
+                    refreshReviewMetadata(edits.keys)
+                }
+            },
+            onUndo = {
+                withContext(kotlinx.coroutines.NonCancellable) {
+                    refreshReviewMetadata(correctionsStore.undoReview())
+                }
+            },
+            onOpen = openAlbumFromReview,
+            onRepair = { selected -> openAlbumFromReview(selected); repairAlbum = selected },
+            onCover = { selected -> openAlbumFromReview(selected); coverSearchAlbum = selected },
+            onClose = { reviewLibraryOpen = false })
     }
     coverSearchAlbum?.let{selected->CoverSearchDialog(selected,coverArtwork,{coverSearchAlbum=null})}
     albumInfoAlbum?.let{selected->AlbumInfoDialog(selected,albumInfoRepository){albumInfoAlbum=null}}

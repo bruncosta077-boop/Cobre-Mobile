@@ -113,5 +113,7 @@ internal class AlbumReleaseDates(context: Context, private val source: AlbumInfo
         }
     }
 
+    internal fun cachedDate(album: Album) = prefs.getString(key(album), null)?.let(::validAlbumDate)
+
     private fun key(album: Album): String = albumIdentity(album.artist) + ":" + albumIdentity(album.title)
 }
