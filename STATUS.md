@@ -1,5 +1,10 @@
 # Cobre Mobile — status
 
+## 0.56.0 — playlists do computador
+
+- A seção **Minha coleção** exibe as playlists do Desktop conectado, com reprodução, fila e download de faixas. As listas locais continuam disponíveis na mesma tela.
+- Requer Desktop 3.29.0. Com um Desktop anterior, a biblioteca e as playlists locais continuam disponíveis.
+
 ## 0.55.2 — senha da Conta Cobre
 
 - A senha pode ser vista durante o preenchimento. O salvamento opcional usa o Android Keystore e fica fora dos backups.

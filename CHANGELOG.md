@@ -1,5 +1,10 @@
 # Histórico de versões — Cobre Mobile
 
+## 0.56.0 — playlists do computador
+
+- Abra **Minha coleção → Playlists do computador** para ver, tocar ou adicionar à fila as listas criadas no Cobre Desktop 3.29.0 ou superior.
+- Toque no nome para ver as faixas na ordem original. O menu da playlist também permite baixar as faixas disponíveis para ouvir offline.
+
 ## 0.55.2 — senha da Conta Cobre
 
 - O login tem um botão para mostrar ou ocultar a senha.

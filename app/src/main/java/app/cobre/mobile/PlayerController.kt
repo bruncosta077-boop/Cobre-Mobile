@@ -34,7 +34,8 @@ class PlayerController(context: Context) {
     val state: StateFlow<NowPlaying> = mutableState.asStateFlow()
     private var controller: MediaController? = null
     private var queue: List<Track> = emptyList()
-    private var pendingPlay: Pair<List<Track>, Int>? = null
+    private data class PendingPlay(val tracks: List<Track>, val index: Int, val inOrder: Boolean)
+    private var pendingPlay: PendingPlay? = null
     private val playbackPrefs = appContext.getSharedPreferences("cobre-playback-state", Context.MODE_PRIVATE)
     private var restoring = false
     private var lastSavedPositionMs = -SAVE_POSITION_INTERVAL_MS
@@ -51,7 +52,7 @@ class PlayerController(context: Context) {
             runCatching { future.get() }.onSuccess { mediaController ->
                 controller = mediaController
                 mediaController.addListener(listener)
-                pendingPlay?.let { (tracks, index) -> applyQueue(tracks, index) }
+                pendingPlay?.let { (tracks, index, inOrder) -> startPlayback(tracks, index, inOrder) }
                 pendingPlay = null
                 if (mediaController.mediaItemCount == 0) restoreQueue(mediaController)
                 else sync(mediaController)
@@ -221,15 +222,32 @@ class PlayerController(context: Context) {
         lastSavedPositionMs = position
     }
 
-    fun play(tracks: List<Track>, index: Int = 0) {
+    fun play(tracks: List<Track>, index: Int = 0) = startPlayback(tracks, index, inOrder = false)
+
+    fun playInOrder(tracks: List<Track>, index: Int) = startPlayback(tracks, index, inOrder = true)
+
+    private fun startPlayback(tracks: List<Track>, index: Int, inOrder: Boolean) {
         if (tracks.isEmpty()) return
-        if (controller == null) pendingPlay = tracks.toList() to index else applyQueue(tracks, index)
+        val player = controller
+        if (player == null) {
+            pendingPlay = PendingPlay(tracks.toList(), index, inOrder)
+            return
+        }
+        if (inOrder) player.shuffleModeEnabled = false
+        applyQueue(tracks, index)
     }
     fun playAt(index: Int) { controller?.let { if (index in queue.indices) { it.seekToDefaultPosition(index); it.play() } } }
-    fun addToQueue(track: Track) {
+    fun addToQueue(track: Track) = addToQueue(listOf(track))
+
+    fun addToQueue(tracks: List<Track>) {
+        if (tracks.isEmpty()) return
         val p = controller ?: return
-        if (p.mediaItemCount == 0) applyQueue(listOf(track), 0)
-        else { queue = queue + track; p.addMediaItem(mediaItem(track)); sync(p, forceSave = true) }
+        if (p.mediaItemCount == 0) applyQueue(tracks, 0)
+        else {
+            queue = queue + tracks
+            p.addMediaItems(tracks.map(::mediaItem))
+            sync(p, forceSave = true)
+        }
     }
     fun removeFromQueue(index: Int) {
         val p = controller ?: return

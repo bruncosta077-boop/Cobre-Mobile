@@ -88,6 +88,9 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
             Text("Cobre",color=CobreColors.Creme,fontFamily=CobreDisplay,fontWeight=FontWeight.ExtraBold,fontSize=17.sp,letterSpacing=(-0.025).em,modifier=Modifier.padding(start=10.dp).weight(1f))
             if(page==Page.Library&&search)IconButton(onClick=onSearch){Icon(Icons.Default.Close,"Fechar busca",tint=CobreColors.Creme)}
             if(page==Page.Library&&!search){IconButton(onClick=onCollection){Icon(Icons.Default.FavoriteBorder,"Minha coleção",tint=CobreColors.Pedra)};IconButton(onClick=onQueue){Icon(Icons.Default.QueueMusic,"Fila",tint=CobreColors.Pedra)};IconButton(onClick=onRefresh){Icon(Icons.Default.Refresh,"Atualizar biblioteca",tint=MaterialTheme.colorScheme.primary)}}
+            if (page == Page.Collections) IconButton(onClick = onRefresh) {
+                Icon(Icons.Default.Refresh, "Atualizar coleção", tint = MaterialTheme.colorScheme.primary)
+            }
         }
         CobrePageTitle(when(page){Page.Library->if(search)"Buscar" else "Biblioteca";Page.Queue->"A seguir";Page.Collections->"Minha coleção";Page.Account->"Conexões";Page.Settings->"Configurações"},Modifier.padding(start=18.dp,end=18.dp,top=2.dp))
         if(page==Page.Library&&search) OutlinedTextField(query,onQuery,Modifier.fillMaxWidth().padding(start=16.dp,end=16.dp,top=12.dp),placeholder={Text("Buscar faixa, álbum ou artista",color=CobreColors.Pedra)},leadingIcon={Icon(Icons.Default.Search,null,tint=MaterialTheme.colorScheme.primary)},singleLine=true,shape=RoundedCornerShape(99.dp),colors=fieldColors())
@@ -296,33 +299,96 @@ private fun AlbumCoverWithRepairMenu(album: Album, onRepair: () -> Unit) {
     }
 }
 
-@Composable internal fun CollectionsPage(collections:LibraryCollections,onPlay:(List<Track>)->Unit,onQueue:(Track)->Unit,onDownloadBatch:(List<Track>,String)->Unit){
+@Composable internal fun CollectionsPage(
+    collections: LibraryCollections,
+    desktopPlaylists: List<DesktopPlaylist>,
+    desktopPlaylistsLimited: Boolean,
+    onPlay: (List<Track>, Int) -> Unit,
+    onPlayDesktopPlaylist: (List<Track>, Int) -> Unit,
+    onQueue: (Track) -> Unit,
+    onQueuePlaylist: (List<Track>) -> Unit,
+    onDownloadBatch: (List<Track>, String) -> Unit,
+) {
     val scope=rememberCoroutineScope()
+    var expandedPlaylist by remember { mutableStateOf<DesktopPlaylist?>(null) }
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(start=16.dp,end=12.dp,bottom=20.dp)){
-        item{Text("Minha coleção",color=Tx,style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=16.dp,bottom=12.dp))}
-        item{Row(Modifier.fillMaxWidth().padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically){Text("Favoritas",color=Tx,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold,modifier=Modifier.weight(1f));Text("${collections.favorites.size}",color=Mu);TextButton(onClick={onPlay(collections.favorites)},enabled=collections.favorites.isNotEmpty()){Icon(Icons.Default.PlayArrow,null);Text("Tocar")}}}
+        if (desktopPlaylists.isNotEmpty()) {
+            item {
+                Text("Playlists do computador", color = Tx, style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
+                if (desktopPlaylistsLimited) Text("Algumas playlists ou faixas excedem o limite de compartilhamento.", color = Mu,
+                    style = MaterialTheme.typography.bodySmall)
+            }
+            for (playlist in desktopPlaylists) {
+                item(key = "desktop-playlist:${playlist.id}") {
+                    val trackCount = "${playlist.tracks.size} faixas" +
+                        if (playlist.missing > 0) " · ${playlist.missing} indisponíveis" else ""
+                    CollectionPlaylistRow(playlist.name, trackCount, playlist.tracks, { onPlayDesktopPlaylist(playlist.tracks, 0) },
+                        onQueuePlaylist, onDownloadBatch, onOpen = {
+                            expandedPlaylist = if (expandedPlaylist === playlist) null else playlist
+                        })
+                }
+                if (expandedPlaylist === playlist) itemsIndexed(playlist.tracks, key = { index, _ -> "desktop:${playlist.id}:$index" }) { index, track ->
+                    ListItem(
+                        headlineContent = { Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        supportingContent = { Text(track.artist, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        leadingContent = { Text((index + 1).toString(), color = Mu) },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        modifier = Modifier.clickable { onPlayDesktopPlaylist(playlist.tracks, index) },
+                    )
+                }
+            }
+        }
+        item{Row(Modifier.fillMaxWidth().padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically){Text("Favoritas",color=Tx,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold,modifier=Modifier.weight(1f));Text("${collections.favorites.size}",color=Mu);TextButton(onClick={onPlay(collections.favorites,0)},enabled=collections.favorites.isNotEmpty()){Icon(Icons.Default.PlayArrow,null);Text("Tocar")}}}
         if(collections.favorites.isEmpty())item{Text("Suas músicas favoritas ficam guardadas aqui.",color=Mu,modifier=Modifier.padding(bottom=12.dp))}
         items(collections.favorites,key={"favorite:${it.uri}"}){track->CollectionTrackRow(track,collections,onQueue)}
         item{Spacer(Modifier.height(10.dp));Row(Modifier.fillMaxWidth().padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically){Text("Tocadas recentemente",color=Tx,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold,modifier=Modifier.weight(1f));Text("${collections.history.size}",color=Mu)}}
         if(collections.history.isEmpty())item{Text("As faixas reproduzidas aparecerão aqui.",color=Mu,modifier=Modifier.padding(bottom=12.dp))}
         items(collections.history,key={"history:${it.uri}"}){track->CollectionTrackRow(track,collections,onQueue)}
-        item{Spacer(Modifier.height(14.dp));Row(Modifier.fillMaxWidth().padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically){Text("Playlists",color=Tx,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold,modifier=Modifier.weight(1f));Text("${collections.playlists.size}",color=Mu)}}
+        item{Spacer(Modifier.height(14.dp));Row(Modifier.fillMaxWidth().padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically){Text("Playlists do celular",color=Tx,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold,modifier=Modifier.weight(1f));Text("${collections.playlists.size}",color=Mu)}}
         if(collections.playlists.isEmpty())item{Text("Monte uma fila e salve como playlist na aba Fila.",color=Mu)}
         items(collections.playlists,key={"playlist:${it.name}"}){playlist->
-            var menu by remember(playlist.name){mutableStateOf(false)}
-            Row(Modifier.fillMaxWidth().padding(vertical=8.dp).clip(RoundedCornerShape(12.dp)).background(Panel).padding(horizontal=12.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically){
-                Icon(Icons.Default.QueueMusic,null,tint=MaterialTheme.colorScheme.primary)
-                Column(Modifier.weight(1f).padding(horizontal=10.dp)){Text(playlist.name,color=Tx,maxLines=1,overflow=TextOverflow.Ellipsis,fontWeight=FontWeight.Medium);Text("${playlist.tracks.size} faixas",color=Mu,style=MaterialTheme.typography.bodySmall)}
-                Box{
-                    IconButton(onClick={menu=true}){Icon(Icons.Default.MoreVert,"Ações da playlist",tint=Mu)}
-                    DropdownMenu(expanded=menu,onDismissRequest={menu=false}){
-                        DropdownMenuItem(text={Text("Adicionar à fila")},leadingIcon={Icon(Icons.Default.Add,null)},onClick={menu=false;playlist.tracks.forEach(onQueue)})
-                        DropdownMenuItem(text={Text("Baixar para ouvir offline")},leadingIcon={Icon(Icons.Default.Download,null)},enabled=playlist.tracks.any{it.uri.scheme=="http"},onClick={menu=false;onDownloadBatch(playlist.tracks,"playlist ${playlist.name}")})
-                        DropdownMenuItem(text={Text("Excluir playlist")},leadingIcon={Icon(Icons.Default.DeleteOutline,null)},onClick={menu=false;scope.launch{collections.deletePlaylist(playlist.name)}})
-                    }
-                }
-                IconButton(onClick={onPlay(playlist.tracks)},enabled=playlist.tracks.isNotEmpty()){Icon(Icons.Default.PlayArrow,"Reproduzir playlist",tint=MaterialTheme.colorScheme.primary)}
+            CollectionPlaylistRow(playlist.name, "${playlist.tracks.size} faixas", playlist.tracks, { onPlay(playlist.tracks, 0) },
+                onQueuePlaylist, onDownloadBatch, onDelete = { scope.launch { collections.deletePlaylist(playlist.name) } })
+        }
+    }
+}
+
+@Composable
+private fun CollectionPlaylistRow(
+    name: String,
+    subtitle: String,
+    tracks: List<Track>,
+    onPlay: () -> Unit,
+    onQueue: (List<Track>) -> Unit,
+    onDownload: (List<Track>, String) -> Unit,
+    onOpen: (() -> Unit)? = null,
+    onDelete: (() -> Unit)? = null,
+) {
+    var menu by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(12.dp)).background(Panel)
+        .padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Default.QueueMusic, null, tint = MaterialTheme.colorScheme.primary)
+        Column(Modifier.weight(1f).then(if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier)
+            .padding(horizontal = 10.dp, vertical = 8.dp)) {
+            Text(name, color = Tx, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
+            Text(subtitle, color = Mu, style = MaterialTheme.typography.bodySmall)
+        }
+        Box {
+            IconButton(onClick = { menu = true }, enabled = tracks.isNotEmpty() || onDelete != null) {
+                Icon(Icons.Default.MoreVert, "Ações de $name", tint = Mu)
             }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(text = { Text("Adicionar à fila") }, leadingIcon = { Icon(Icons.Default.Add, null) },
+                    enabled = tracks.isNotEmpty(), onClick = { menu = false; onQueue(tracks) })
+                DropdownMenuItem(text = { Text("Baixar para ouvir offline") }, leadingIcon = { Icon(Icons.Default.Download, null) },
+                    enabled = tracks.any { it.uri.scheme == "http" }, onClick = { menu = false; onDownload(tracks, "playlist $name") })
+                if (onDelete != null) DropdownMenuItem(text = { Text("Excluir playlist") },
+                    leadingIcon = { Icon(Icons.Default.DeleteOutline, null) }, onClick = { menu = false; onDelete() })
+            }
+        }
+        IconButton(onClick = onPlay, enabled = tracks.isNotEmpty()) {
+            Icon(Icons.Default.PlayArrow, "Reproduzir $name", tint = MaterialTheme.colorScheme.primary)
         }
     }
 }

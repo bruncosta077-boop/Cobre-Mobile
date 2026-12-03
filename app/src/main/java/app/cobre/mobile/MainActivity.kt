@@ -324,8 +324,16 @@ class MainActivity:ComponentActivity(){
             Toast.makeText(context, "Não foi possível ler a biblioteca. Confira a pasta e tente atualizar.", Toast.LENGTH_LONG).show()
         }
     }
-    LaunchedEffect(settings.desktopUrl,desktopRefreshKey,desktopAuthorizationRevision,accountSessionReady){
+    var desktopPlaylists by remember(settings.desktopUrl, account.email, account.signedIn, desktopAuthorizationRevision) {
+        mutableStateOf<List<DesktopPlaylist>>(emptyList())
+    }
+    var desktopPlaylistsLimited by remember(settings.desktopUrl, account.email, account.signedIn, desktopAuthorizationRevision) {
+        mutableStateOf(false)
+    }
+    LaunchedEffect(settings.desktopUrl,desktopRefreshKey,desktopAuthorizationRevision,accountSessionReady,account.email,account.signedIn){
         if(!accountSessionReady)return@LaunchedEffect
+        desktopPlaylists = emptyList()
+        desktopPlaylistsLimited = false
         val address=settings.desktopUrl
         if(address.isNullOrBlank()){desktopTracks=emptyList();desktopCatalogResponseMs=null;desktopStatus=""}
         else{
@@ -339,14 +347,16 @@ class MainActivity:ComponentActivity(){
                 desktopStatus="Conectando ao Cobre Desktop…"
                 try{
                     val validToken=if(accountRepo.desktopGrantId()!=null)accountRepo.ensureDesktopGrantToken()else grantToken
-                    val remote=try{desktopLibrary.load(address,validToken)}catch(error:DesktopLibraryException){
+                    val hostId = accountRepo.desktopHostId().takeIf { validToken != null && account.signedIn }
+                    val remote=try{desktopLibrary.load(address,validToken,hostId)}catch(error:DesktopLibraryException){
                         if(error.statusCode!=401||accountRepo.desktopGrantId()==null)throw error
                         val renewed=accountRepo.refreshDesktopGrant()
-                        desktopLibrary.loadAuthorized(address,renewed.token)
+                        desktopLibrary.loadAuthorized(address,renewed.token,hostId)
                     }
                     val route=if(DesktopEndpoint.isTailscaleOrigin(address))"via VPN" else "na rede local"
-                    val hostId = accountRepo.desktopHostId().takeIf { validToken != null }
-                    desktopTracks=remote.tracks.map { it.copy(desktopHostId = hostId) };desktopCatalogResponseMs=remote.catalogResponseMs;desktopStatus="Computador conectado $route · ${remote.tracks.size} faixas · catálogo respondeu em ${remote.catalogResponseMs} ms"
+                    desktopTracks=remote.tracks;desktopCatalogResponseMs=remote.catalogResponseMs;desktopStatus="Computador conectado $route · ${remote.tracks.size} faixas · catálogo respondeu em ${remote.catalogResponseMs} ms"
+                    desktopPlaylists = remote.playlists
+                    desktopPlaylistsLimited = remote.playlistsLimited
                     if(cacheKey!=null&&origin!=null)runCatching{desktopCatalogCache.replace(cacheKey,origin,remote.tracks)}
                 }catch(cancelled:CancellationException){
                     throw cancelled
@@ -409,7 +419,10 @@ class MainActivity:ComponentActivity(){
                             { selectedAlbum -> repairAlbum = selectedAlbum },playback.queue.getOrNull(playback.currentIndex)?.uri)
                     }
                     Page.Queue->QueuePage(playback,player,collections)
-                    Page.Collections->CollectionsPage(collections,{list->player.play(list,0)},{track->player.addToQueue(track)},{list,name->downloadTracksBatch(list,name)})
+                    Page.Collections->CollectionsPage(
+                        collections, desktopPlaylists, desktopPlaylistsLimited, player::play, player::playInOrder, player::addToQueue,
+                        player::addToQueue, ::downloadTracksBatch,
+                    )
                     Page.Account->AccountPage(accountRepo,account,settings.desktopUrl.orEmpty(),desktopStatus,desktopTracks.size,{account=it},{settings.requireSecureDesktopAccess();desktopAuthorizationRevision++},onAccountDeleted={
                         if(playback.playing&&playback.queue.getOrNull(playback.currentIndex)?.uri?.scheme=="http")player.toggle()
                     },onScanDesktop={

@@ -5,11 +5,18 @@ import android.os.SystemClock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
 /** Reads the Desktop's existing LAN library endpoint and produces streamable Media3 items. */
-data class DesktopLibrarySnapshot(val tracks: List<Track>, val catalogResponseMs: Long)
+data class DesktopPlaylist(val id: String, val name: String, val tracks: List<Track>, val missing: Int)
+data class DesktopLibrarySnapshot(
+    val tracks: List<Track>,
+    val catalogResponseMs: Long,
+    val playlists: List<DesktopPlaylist> = emptyList(),
+    val playlistsLimited: Boolean = false,
+)
 class DesktopLibraryException(message: String, val statusCode: Int) : IllegalStateException(message)
 
 class DesktopLibraryRepository {
@@ -34,15 +41,17 @@ class DesktopLibraryRepository {
         return true
     }
 
-    suspend fun load(address: String, grantToken: String? = null): DesktopLibrarySnapshot = withContext(Dispatchers.IO) {
-        if (!grantToken.isNullOrBlank()) return@withContext loadAuthorized(address, grantToken)
+    suspend fun load(address: String, grantToken: String? = null, hostId: String? = null): DesktopLibrarySnapshot = withContext(Dispatchers.IO) {
+        if (!grantToken.isNullOrBlank()) return@withContext loadAuthorized(address, grantToken, hostId)
         loadLegacy(address)
     }
 
-    suspend fun loadAuthorized(origin: String, grantToken: String): DesktopLibrarySnapshot = withContext(Dispatchers.IO) {
+    suspend fun loadAuthorized(origin: String, grantToken: String, hostId: String? = null): DesktopLibrarySnapshot = withContext(Dispatchers.IO) {
         val base = parseOrigin(origin)
         val startedAt = SystemClock.elapsedRealtime()
-        val endpoint = Uri.parse(base).buildUpon().appendPath("v1").appendPath("library").build()
+        val endpoint = Uri.parse(base).buildUpon().appendPath("v1").appendPath("library").apply {
+            if (hostId != null) appendQueryParameter("include", "playlists")
+        }.build()
         val connection = (URL(endpoint.toString()).openConnection() as HttpURLConnection).apply {
             instanceFollowRedirects = false
             connectTimeout = 6_000
@@ -52,7 +61,7 @@ class DesktopLibraryRepository {
             setRequestProperty("Cache-Control", "no-store")
             setRequestProperty("Authorization", "Bearer $grantToken")
         }
-        val items = try {
+        val payload = try {
             val status = connection.responseCode
             if (status != HttpURLConnection.HTTP_OK) {
                 val detail = connection.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
@@ -67,9 +76,11 @@ class DesktopLibraryRepository {
                     else -> "Desktop respondeu HTTP $status ${detail.take(100)}".trim()
                 }, status)
             }
-            val tracks = org.json.JSONObject(connection.inputStream.bufferedReader().use { it.readText() }).optJSONArray("tracks")
+            JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+        } finally { connection.disconnect() }
+        val tracks = payload.optJSONArray("tracks")
                 ?: throw IllegalStateException("O Desktop retornou um catálogo inválido.")
-            buildList(tracks.length()) {
+        val items = buildList(tracks.length()) {
                 for (index in 0 until tracks.length()) {
                     val row = tracks.optJSONObject(index) ?: continue
                     val id = row.optInt("id", -1)
@@ -84,11 +95,31 @@ class DesktopLibraryRepository {
                         row.optInt("trackNumber").coerceAtLeast(0), row.optInt("discNumber").coerceIn(0, 9999),
                         row.optLong("durationSeconds").coerceAtLeast(0) * 1_000L,
                         row.optInt("year").coerceAtLeast(0),
+                        desktopHostId = hostId,
                         albumEditionId = row.optString("albumEditionId", "").takeIf(catalogEditionId::matches)))
                 }
             }
-        } finally { connection.disconnect() }
-        DesktopLibrarySnapshot(items, (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0))
+        val playlists = if (hostId == null) emptyList() else readPlaylists(payload, items)
+        DesktopLibrarySnapshot(items, (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0),
+            playlists, payload.optBoolean("playlistsLimited"))
+    }
+
+    private fun readPlaylists(payload: JSONObject, tracks: List<Track>): List<DesktopPlaylist> {
+        val rows = payload.optJSONArray("playlists") ?: return emptyList()
+        val byId = tracks.associateBy { (-it.id - 1).toInt() }
+        val seen = HashSet<String>()
+        return buildList {
+            for (index in 0 until minOf(rows.length(), 100)) {
+                val row = rows.optJSONObject(index) ?: continue
+                val id = row.optString("id", "")
+                val name = row.optString("name", "").trim().take(120)
+                val ids = row.optJSONArray("trackIds") ?: continue
+                if (id.isBlank() || name.isBlank() || !seen.add(id)) continue
+                val members = (0 until minOf(ids.length(), 2_000)).mapNotNull { byId[ids.optInt(it, -1)] }
+                val missing = row.optInt("missing").coerceIn(0, Int.MAX_VALUE - 2_000)
+                add(DesktopPlaylist(id, name, members, missing))
+            }
+        }
     }
 
     private suspend fun loadLegacy(address: String): DesktopLibrarySnapshot = withContext(Dispatchers.IO) {
