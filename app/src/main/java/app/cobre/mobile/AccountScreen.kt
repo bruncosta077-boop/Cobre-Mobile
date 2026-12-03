@@ -21,6 +21,8 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -29,6 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -71,7 +74,25 @@ fun AccountPage(
     var desktopPlaying by remember(desktopOrigin) { mutableStateOf(false) }
     var email by remember { mutableStateOf(state.email.ifBlank { repository.savedEmail }) }
     var password by remember { mutableStateOf("") }
+    var passwordVisible by remember { mutableStateOf(false) }
+    var rememberPassword by remember { mutableStateOf(false) }
+    var savedLoginEmail by remember { mutableStateOf<String?>(null) }
+    var filledFromSaved by remember { mutableStateOf(false) }
     var create by remember { mutableStateOf(false) }
+
+    fun clearFilledPassword() {
+        if (filledFromSaved) {
+            password = ""
+            filledFromSaved = false
+            rememberPassword = false
+        }
+        passwordVisible = false
+    }
+
+    LaunchedEffect(serverUrl, state.signedIn) {
+        savedLoginEmail = if (state.signedIn) null else repository.savedLoginEmail(serverUrl)
+        if (email.isBlank()) email = savedLoginEmail.orEmpty()
+    }
     var showDesktopDiscovery by remember { mutableStateOf(false) }
     var discoveredDesktops by remember { mutableStateOf(emptyList<DiscoveredDesktop>()) }
     var discoveryMessage by remember { mutableStateOf("Buscando Cobre Desktop nesta rede…") }
@@ -142,11 +163,11 @@ fun AccountPage(
                 }
 
                 if (!state.signedIn && state.sessionSaved && !useAnotherAccount) {
-                    Text("Sua sessão do Cobre ID está salva com segurança neste aparelho. A senha não fica armazenada.", color = AccountMuted, style = MaterialTheme.typography.bodySmall)
+                    Text("Sua sessão do Cobre ID pode ser retomada neste aparelho.", color = AccountMuted, style = MaterialTheme.typography.bodySmall)
                     if (showServerEditor) {
                         OutlinedTextField(
                             value = serverUrl,
-                            onValueChange = { serverUrl = it },
+                            onValueChange = { clearFilledPassword(); serverUrl = it },
                             modifier = Modifier.fillMaxWidth(),
                             label = { Text("Endereço do Cobre Server") },
                             placeholder = { Text("http://192.168.1.20:8080") },
@@ -190,7 +211,7 @@ fun AccountPage(
                     if (showServerEditor) {
                         OutlinedTextField(
                             value = serverUrl,
-                            onValueChange = { serverUrl = it },
+                            onValueChange = { clearFilledPassword(); serverUrl = it },
                             modifier = Modifier.fillMaxWidth(),
                             label = { Text("Endereço do Cobre Server") },
                             placeholder = { Text("http://192.168.1.20:8080") },
@@ -205,7 +226,7 @@ fun AccountPage(
                     }
                     OutlinedTextField(
                         value = email,
-                        onValueChange = { email = it },
+                        onValueChange = { clearFilledPassword(); email = it },
                         modifier = Modifier.fillMaxWidth(),
                         label = { Text("E-mail") },
                         singleLine = true,
@@ -218,24 +239,63 @@ fun AccountPage(
                         modifier = Modifier.fillMaxWidth(),
                         label = { Text("Senha") },
                         singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
+                        visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        trailingIcon = {
+                            IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                                Icon(if (passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                    contentDescription = if (passwordVisible) "Ocultar senha" else "Mostrar senha")
+                            }
+                        },
                         colors = accountFieldColors(),
                     )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = rememberPassword, onCheckedChange = { rememberPassword = it }, enabled = !state.busy)
+                        Text("Lembrar senha neste celular", color = AccountMuted, style = MaterialTheme.typography.bodySmall)
+                    }
+                    val savedForThisEmail = !create && savedLoginEmail == email.trim().lowercase()
+                    if (savedForThisEmail) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            TextButton(enabled = !state.busy, onClick = {
+                                val origin = serverUrl
+                                val account = email
+                                scope.launch {
+                                    val saved = repository.savedLoginPassword(origin, account)
+                                    if (serverUrl == origin && email == account && saved != null) {
+                                        password = saved
+                                        rememberPassword = true
+                                        passwordVisible = false
+                                        filledFromSaved = true
+                                    }
+                                }
+                            }) { Text("Usar senha salva") }
+                            TextButton(enabled = !state.busy, onClick = {
+                                scope.launch {
+                                    runCatching { repository.forgetSavedLogin() }.onSuccess {
+                                        savedLoginEmail = null
+                                        clearFilledPassword()
+                                        rememberPassword = false
+                                    }.onFailure { onState(state.copy(error = true, message = it.message.orEmpty())) }
+                                }
+                            }) { Text("Esquecer senha", color = AccountMuted) }
+                        }
+                    }
                     Button(
                         onClick = {
                             scope.launch {
                                 onState(state.copy(busy = true, message = "Conectando…", error = false))
                                 runCatching {
-                                    repository.saveServerUrl(serverUrl)
-                                    repository.login(email, password, create)
+                                    val preferenceSaved = repository.login(serverUrl, email, password, create, rememberPassword)
                                     repository.sendPresence()
-                                    repository.loadDevices()
-                                }.onSuccess { devices ->
+                                    repository.loadDevices() to preferenceSaved
+                                }.onSuccess { (devices, preferenceSaved) ->
                                     password = ""
+                                    clearFilledPassword()
                                     showServerEditor = false
                                     useAnotherAccount = false
-                                    onState(AccountUi(true, email.trim(), devices, message = "Conta conectada.", sessionSaved = true))
+                                    val message = if (preferenceSaved) "Conta conectada."
+                                        else "Conta conectada. Não consegui alterar a senha lembrada."
+                                    onState(AccountUi(true, email.trim(), devices, message = message, sessionSaved = true))
                                 }.onFailure { error ->
                                     onState(state.copy(busy = false, message = error.message ?: "Não foi possível entrar.", error = true))
                                 }
@@ -249,7 +309,7 @@ fun AccountPage(
                         if (state.busy) CircularProgressIndicator(Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
                         else Text(if (create) "Criar conta e continuar" else "Entrar e continuar")
                     }
-                    TextButton(onClick = { create = !create }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                    TextButton(onClick = { clearFilledPassword(); create = !create }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
                         Text(if (create) "Já tenho uma conta" else "Criar uma conta Cobre ID", color = MaterialTheme.colorScheme.primary)
                     }
                 } else {

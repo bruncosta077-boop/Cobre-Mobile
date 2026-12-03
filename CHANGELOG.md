@@ -1,5 +1,10 @@
 # Histórico de versões — Cobre Mobile
 
+## 0.55.2 — senha da Conta Cobre
+
+- O login tem um botão para mostrar ou ocultar a senha.
+- **Lembrar senha neste celular** usa o Android Keystore. A senha pode ser reutilizada na mesma conta e servidor ou apagada pelo formulário.
+
 ## 0.55.1 — aviso de atualização
 
 - O APK direto mostra um aviso automático uma vez por nova versão. A consulta manual em Ajustes abre as notas novamente.

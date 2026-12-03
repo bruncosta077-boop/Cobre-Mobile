@@ -1,5 +1,10 @@
 # Cobre Mobile — status
 
+## 0.55.2 — senha da Conta Cobre
+
+- A senha pode ser vista durante o preenchimento. O salvamento opcional usa o Android Keystore e fica fora dos backups.
+- APK de distribuição direta: versionCode 70.
+
 ## 0.55.1 — aviso de atualização
 
 - O APK direto avisa uma vez por versão e mantém a consulta manual em Ajustes. O aviso aguarda o fechamento das notas da versão recém-instalada.

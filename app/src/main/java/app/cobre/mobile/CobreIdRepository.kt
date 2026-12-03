@@ -76,11 +76,46 @@ class CobreIdRepository(context: Context) {
         requestBlocking("/health", "GET", null, authorize = false).optBoolean("ok")
     }
 
-    suspend fun login(email: String, password: String, createAccount: Boolean) = withContext(Dispatchers.IO) {
+    suspend fun login(server: String, email: String, password: String, createAccount: Boolean, rememberPassword: Boolean): Boolean = withContext(Dispatchers.IO) {
+        val endpoint = normalizeUrl(server)
         val device = JSONObject().put("name", android.os.Build.MODEL ?: "Android").put("type", "mobile")
         val body = JSONObject().put("email", email.trim()).put("password", password).put("device", device)
-        acceptSession(requestBlocking(if (createAccount) "/v1/register" else "/v1/login", "POST", body, authorize = false))
-        prefs.edit().putString("email", email.trim()).apply()
+        val response = requestBlocking(if (createAccount) "/v1/register" else "/v1/login", "POST", body,
+            authorize = false, requestOrigin = endpoint)
+        synchronized(SESSION_REFRESH_LOCK) {
+            if (normalizeUrl(serverUrl) != endpoint || !savedEmail.equals(email.trim(), ignoreCase = true)) clearDesktopGrant()
+            acceptSession(response)
+            prefs.edit().putString("server_url", endpoint).putString("email", email.trim()).apply()
+        }
+        runCatching {
+            if (rememberPassword) {
+                val saved = JSONObject().put("server", endpoint.lowercase()).put("email", email.trim().lowercase())
+                    .put("password", password)
+                saveSecret("remembered_login", saved.toString())
+            } else removeRememberedLogin()
+        }.isSuccess
+    }
+
+    internal suspend fun savedLoginEmail(server: String): String? = withContext(Dispatchers.IO) {
+        rememberedLogin(server)?.optString("email")?.takeIf(String::isNotBlank)
+    }
+
+    internal suspend fun savedLoginPassword(server: String, email: String): String? = withContext(Dispatchers.IO) {
+        rememberedLogin(server)?.takeIf { it.optString("email") == email.trim().lowercase() }
+            ?.optString("password")?.takeIf(String::isNotBlank)
+    }
+
+    internal suspend fun forgetSavedLogin() = withContext(Dispatchers.IO) { removeRememberedLogin() }
+
+    private fun rememberedLogin(server: String): JSONObject? = runCatching {
+        val origin = normalizeUrl(server).lowercase()
+        if (origin.isBlank()) return null
+        val json = readSecret("remembered_login")?.let(::JSONObject) ?: return null
+        json.takeIf { it.optString("server") == origin }
+    }.getOrNull()
+
+    private fun removeRememberedLogin() {
+        check(secretPrefs.edit().remove("remembered_login").commit()) { "Não foi possível esquecer a senha salva." }
     }
 
     suspend fun restoreSession() = withContext(Dispatchers.IO) { refreshBlocking() }
@@ -338,8 +373,9 @@ class CobreIdRepository(context: Context) {
         body: JSONObject?,
         authorize: Boolean = true,
         allowRefresh: Boolean = true,
+        requestOrigin: String? = null,
     ): JSONObject {
-        val base = normalizeUrl(serverUrl)
+        val base = normalizeUrl(requestOrigin ?: serverUrl)
         if (base.isBlank()) throw CobreIdException("Informe o endereço do Cobre Server.")
         val connection = (URL(base + path).openConnection() as HttpURLConnection).apply {
             instanceFollowRedirects = false // Nunca encaminha senha ou token para outro host por redirecionamento.
