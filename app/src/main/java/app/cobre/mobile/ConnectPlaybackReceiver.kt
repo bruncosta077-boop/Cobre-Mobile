@@ -6,6 +6,7 @@ import androidx.media3.common.MediaItem
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import org.json.JSONObject
+import java.util.UUID
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.isActive
 
@@ -17,12 +18,13 @@ internal suspend fun receiveConnectPlayback(
     library: () -> HandoffLibrary?,
     resolveQueue: suspend (HandoffLibrary, ConnectQueue) -> List<MediaItem>,
 ) {
+    var commandEpoch = UUID.randomUUID().toString()
     var lastAccount: Pair<String, String>? = null
     var acknowledgement: Pair<String, String>? = null
     var handoffAck: JSONObject? = null
     var lastHandoffAction: String? = null
     var retryMs = 1_500L
-    var lastCommandId: String? = null
+    var lastCommandResult: Pair<String, String>? = null
     while (coroutineContext.isActive) {
         val identity = runCatching(account).getOrNull()
         if (identity != lastAccount) {
@@ -30,7 +32,8 @@ internal suspend fun receiveConnectPlayback(
             acknowledgement = null
             handoffAck = null
             lastHandoffAction = null
-            lastCommandId = null
+            lastCommandResult = null
+            commandEpoch = UUID.randomUUID().toString()
         }
         val current = player()
         val approved = library()
@@ -39,6 +42,7 @@ internal suspend fun receiveConnectPlayback(
             continue
         }
         val body = current.connectSnapshot()
+            .put("commandVersion", 1).put("commandEpoch", commandEpoch)
             .put("handoffVersion", 1)
             .put("libraryId", approved?.id).put("grantId", approved?.grantId)
             .put("canSendQueue", approved != null && current.mediaItemCount in 1..1000 &&
@@ -60,11 +64,12 @@ internal suspend fun receiveConnectPlayback(
         handoffAck = null
         val command = response.optJSONObject("command")
         val id = command?.optString("id").orEmpty()
-        if (command != null && id.isNotBlank() && id != lastCommandId && account() == identity) {
-            lastCommandId = id
-            val withinDeadline = SystemClock.elapsedRealtime() - requestStarted < command.optLong("remainingMs")
-            val applied = withinDeadline && player().applyConnectAction(command.optString("action"))
-            acknowledgement = id to if (applied) "applied" else "unavailable"
+        if (command != null && id.isNotBlank() && account() == identity) {
+            acknowledgement = lastCommandResult?.takeIf { it.first == id } ?: run {
+                val withinDeadline = SystemClock.elapsedRealtime() - requestStarted < command.optLong("remainingMs")
+                val applied = withinDeadline && player().applyConnectAction(command.optString("action"))
+                (id to if (applied) "applied" else "unavailable").also { lastCommandResult = it }
+            }
         }
         val order = response.optJSONObject("handoff")
         val action = order?.optString("phase")
@@ -108,6 +113,7 @@ private fun Player.connectSnapshot(): JSONObject {
         .put("canPrevious", hasPreviousMediaItem() && isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM))
         .put("canNext", hasNextMediaItem() && isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM))
         .put("playRequested", playWhenReady && playbackState != Player.STATE_ENDED)
+        .put("playbackIssue", playerError?.let(::playbackFailure)?.wireCode)
         .put("nowPlaying", JSONObject()
             .put("title", metadata.title?.toString().orEmpty().ifBlank { "Faixa" }.take(160))
             .put("artist", metadata.artist?.toString().orEmpty().ifBlank { "Artista desconhecido" }.take(160))

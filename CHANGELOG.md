@@ -1,5 +1,11 @@
 # Histórico de versões — Cobre Mobile
 
+## 0.60.0 — Conexão e reprodução
+
+- Recupera a reprodução do Desktop após falhas temporárias com novas tentativas na mesma faixa e posição.
+- Distingue problemas de conexão, autorização e arquivo, e informa a causa ao Cobre Connect.
+- Confirma novamente comandos recebidos pelo Connect sem executar a mesma ação duas vezes.
+
 ## 0.59.0 — Coleção Cobre ID
 
 - Abra **Minha coleção → Coleção Cobre ID** para ver os favoritos e ouvidos recentes da conta e retomar a reprodução por fila e posição.

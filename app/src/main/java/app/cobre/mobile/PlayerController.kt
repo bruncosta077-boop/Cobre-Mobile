@@ -25,7 +25,7 @@ data class NowPlaying(
     val shuffleEnabled: Boolean = false, val repeatMode: Int = Player.REPEAT_MODE_OFF,
     val formatLabel: String = "",
     val buffering: Boolean = false,
-    val failed: Boolean = false,
+    val playbackError: String? = null,
 )
 
 class PlayerController(context: Context) {
@@ -141,7 +141,7 @@ class PlayerController(context: Context) {
             positionMs = player.currentPosition.coerceAtLeast(0), durationMs = duration,
             shuffleEnabled = player.shuffleModeEnabled, repeatMode = player.repeatMode, formatLabel = audioFormat,
             buffering = player.playbackState == Player.STATE_BUFFERING && player.playWhenReady,
-            failed = player.playerError != null,
+            playbackError = player.playerError?.let { playbackFailure(it).message },
         )
         persistQueue(player, forceSave)
     }

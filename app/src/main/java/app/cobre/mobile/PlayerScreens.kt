@@ -311,7 +311,8 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
                         }
                         TextButton(onClick = player::cancelPreparation) { Text("Cancelar") }
                     }
-                } else if (s.failed) {
+                } else if (s.playbackError != null) {
+                    Text(s.playbackError, color = CobreColors.Pedra, style = MaterialTheme.typography.labelSmall)
                     TextButton(onClick = player::toggle) { Text("Tentar reproduzir novamente") }
                 }
                 if(showSpectrum)AudioSpectrumVisualizer(s.playing)

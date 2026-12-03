@@ -1,5 +1,10 @@
 # Cobre Mobile — status
 
+## 0.60.0 — Conexão e reprodução
+
+- Recuperação de áudio remoto preserva a faixa, a fila e a posição em falhas temporárias.
+- O player indica a causa das falhas e oferece nova tentativa.
+
 ## 0.59.0 — Coleção Cobre ID
 
 - Favoritos, playlists, retomada e histórico compartilhados com Server 1.9.0 e Desktop 3.32.0.

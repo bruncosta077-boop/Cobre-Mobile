@@ -16,7 +16,6 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
-import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.TransferListener
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.mp3.Mp3Extractor
@@ -244,6 +243,7 @@ class PlaybackService : MediaSessionService() {
                 /* handleAudioFocus = */ true,
             )
             .setHandleAudioBecomingNoisy(true) // pausa ao desconectar o fone
+            .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
         player.addListener(replayGainListener)
         player.addListener(buttonsListener)
@@ -261,27 +261,35 @@ class PlaybackService : MediaSessionService() {
                 val uri = player.currentMediaItem?.localConfiguration?.uri ?: return
                 val origin = access.getString("desktop_library_url", "").orEmpty()
                 if (uri.desktopStreamId() == null || !desktop.belongsToDesktop(uri, origin) || !player.playWhenReady) return
-                val status = (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
-                val recoverable = error.errorCode in setOf(PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
-                    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT, PlaybackException.ERROR_CODE_IO_UNSPECIFIED) ||
-                    status == 401 || status == 503
-                if (!recoverable) return
+                val failure = playbackFailure(error)
                 if (failedUri != uri) { failedUri = uri; retries = 0 }
-                val wait = listOf(1_500L, 4_000L, 9_000L).getOrNull(retries++) ?: return
                 retryPlaybackJob?.cancel()
                 val position = player.currentPosition.coerceAtLeast(0L)
                 val index = player.currentMediaItemIndex
+                val host = account.desktopHostId()
+                val grant = account.desktopGrantId()
+                fun isCurrent() = player.playWhenReady && player.currentMediaItemIndex == index &&
+                    player.currentMediaItem?.localConfiguration?.uri == uri && player.playbackState == Player.STATE_IDLE &&
+                    account.desktopHostId() == host && account.desktopGrantId() == grant &&
+                    access.getString("desktop_library_url", "").orEmpty() == origin
                 retryPlaybackJob = serviceScope.launch(Dispatchers.Main) {
-                    delay(wait)
-                    if (status == 401) {
-                        try { account.refreshDesktopGrant(); updateGrantHeader(cobreHttpFactory) }
-                        catch (canceled: kotlinx.coroutines.CancellationException) { throw canceled }
-                        catch (_: Exception) { /* Continua com o comportamento de erro normal do player. */ }
+                    while (true) {
+                        delay(recoveryDelay(failure, retries++) ?: return@launch)
+                        if (!isCurrent()) return@launch
+                        if (failure == PlaybackFailure.Expired) {
+                            try { account.refreshDesktopGrant(); updateGrantHeader(cobreHttpFactory) }
+                            catch (canceled: kotlinx.coroutines.CancellationException) { throw canceled }
+                            catch (denied: CobreIdException) {
+                                if (denied.statusCode in setOf(401, 403, 404)) return@launch
+                                continue
+                            }
+                            catch (_: Exception) { continue }
+                        }
+                        if (!isCurrent()) return@launch
+                        player.seekTo(index, position)
+                        player.prepare()
+                        return@launch
                     }
-                    if (!player.playWhenReady || player.currentMediaItemIndex != index ||
-                        player.currentMediaItem?.localConfiguration?.uri != uri || player.playbackState != Player.STATE_IDLE) return@launch
-                    player.seekTo(index, position)
-                    player.prepare()
                 }
             }
         })
