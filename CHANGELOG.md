@@ -1,5 +1,9 @@
 # Histórico de versões — Cobre Mobile
 
+## 0.63.1 — Arraste livre no carrossel
+
+- Deslize por vários discos em um gesto. Segure perto de uma borda para acelerar a passagem, ou solte para parar no disco mais próximo.
+
 ## 0.63.0 — Discografia e transição do disco
 
 - Veja os álbuns de cada artista do primeiro ao último lançamento. O ícone de ordenação também abre a cronologia geral da biblioteca.

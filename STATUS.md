@@ -1,5 +1,9 @@
 # Cobre Mobile — status
 
+## 0.63.1 — Gestos no carrossel
+
+- O carrossel acompanha arrastes longos, com aceleração nas bordas e desaceleração breve em deslizes rápidos.
+
 ## 0.63.0 — Discografia e transição do disco
 
 - A biblioteca organiza cada artista do lançamento mais antigo ao mais recente. O botão de ordenação alterna entre artista e ano de lançamento.

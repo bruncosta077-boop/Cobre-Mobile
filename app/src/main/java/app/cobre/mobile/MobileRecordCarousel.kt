@@ -12,6 +12,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -23,6 +25,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PageSize
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.PagerSnapDistance
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
@@ -38,18 +43,26 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
@@ -81,6 +94,8 @@ internal fun MobileRecordCarousel(
     val pager = rememberPagerState(initialPage = initialPage) { albums.size }
     val onSelection by rememberUpdatedState(onSelected)
     val motion = animationsEnabled()
+    val direction = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1f else -1f
+    val fling = PagerDefaults.flingBehavior(pager, pagerSnapDistance = PagerSnapDistance.atMost(if (motion) 4 else 1))
     val scope = rememberCoroutineScope()
     val accent = MaterialTheme.colorScheme.primary
     val index = pager.currentPage.coerceIn(albums.indices)
@@ -99,7 +114,8 @@ internal fun MobileRecordCarousel(
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             HorizontalPager(
                 state = pager, pageSize = PageSize.Fixed(width), contentPadding = padding,
-                pageSpacing = 10.dp, modifier = Modifier.fillMaxWidth().height(height + 8.dp),
+                pageSpacing = 10.dp, beyondViewportPageCount = 1, flingBehavior = fling,
+                modifier = Modifier.fillMaxWidth().height(height + 8.dp).recordEdgeScroll(pager, direction),
                 key = { albums[it].key },
             ) { page ->
                 val album = albums[page]
@@ -158,6 +174,61 @@ internal fun MobileRecordCarousel(
     }
 }
 
+
+@OptIn(ExperimentalFoundationApi::class)
+private fun Modifier.recordEdgeScroll(pager: PagerState, direction: Float): Modifier =
+    pointerInput(pager, direction) {
+        coroutineScope {
+            val frames = this
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val zone = size.width * .20f
+                if (zone <= 0f) return@awaitEachGesture
+                val step = { (pager.layoutInfo.pageSize + pager.layoutInfo.pageSpacing).toFloat() }
+                var edge = 0f
+                var assist: Job? = null
+                try {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Final)
+                        val pointer = event.changes.firstOrNull { it.id == down.id && it.pressed } ?: break
+                        if (event.changes.count { it.pressed } != 1) break
+                        val drag = pointer.position - down.position
+                        val isHorizontal = abs(drag.x) > viewConfiguration.touchSlop && abs(drag.x) > abs(drag.y)
+                        val x = pointer.position.x
+                        val strength = when {
+                            !isHorizontal || !pointer.isConsumed -> 0f
+                            drag.x < 0f && x < zone -> (zone - x) / zone
+                            drag.x > 0f && x > size.width - zone -> -(x - (size.width - zone)) / zone
+                            else -> 0f
+                        }.coerceIn(-1f, 1f)
+                        val nextEdge = direction * strength * abs(strength)
+                        if (nextEdge == 0f || edge * nextEdge < 0f) {
+                            assist?.cancel()
+                            assist = null
+                        }
+                        edge = nextEdge
+                        if (edge == 0f || assist?.isActive == true) continue
+                        assist = frames.launch {
+                            delay(145)
+                            var previous = withFrameNanos { it }
+                            val start = previous
+                            while (edge != 0f && pager.isScrollInProgress) {
+                                val now = withFrameNanos { it }
+                                val seconds = ((now - previous) / 1_000_000_000f).coerceAtMost(.035f)
+                                val ramp = ((now - start) / 320_000_000f).coerceIn(0f, 1f)
+                                previous = now
+                                if (edge > 0f && !pager.canScrollForward || edge < 0f && !pager.canScrollBackward) break
+                                // Feed the ongoing native drag. The Pager still handles settling and release velocity.
+                                pager.dispatchRawDelta(edge * ramp * step() * 6f * seconds)
+                            }
+                        }
+                    }
+                } finally {
+                    assist?.cancel()
+                }
+            }
+        }
+    }
 
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
