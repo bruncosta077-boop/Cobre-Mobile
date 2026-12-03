@@ -359,7 +359,7 @@ class MainActivity:ComponentActivity(){
                     desktopTracks=remote.tracks;desktopCatalogResponseMs=remote.catalogResponseMs;desktopStatus="Computador conectado $route · ${remote.tracks.size} faixas · catálogo respondeu em ${remote.catalogResponseMs} ms"
                     desktopPlaylists = remote.playlists
                     desktopPlaylistsLimited = remote.playlistsLimited
-                    if(cacheKey!=null&&origin!=null&&!remote.revalidated)runCatching{desktopCatalogCache.replace(cacheKey,origin,remote.tracks)}
+                    if(cacheKey!=null&&origin!=null&&!remote.tracksUnchanged)runCatching{desktopCatalogCache.replace(cacheKey,origin,remote.tracks)}
                 }catch(cancelled:CancellationException){
                     throw cancelled
                 }catch(error:Exception){

@@ -1,5 +1,10 @@
 # Histórico de versões — Cobre Mobile
 
+## 0.58.0 — atualização incremental da biblioteca
+
+- Ao atualizar a biblioteca do Desktop 3.31.0 ou superior, o Mobile aplica as mudanças às faixas e playlists que já carregou.
+- Se a versão anterior do catálogo não estiver disponível ou a resposta incremental for inválida, o Mobile refaz a consulta completa.
+
 ## 0.57.0 — atualização mais leve da biblioteca
 
 - Atualizar a biblioteca e a coleção reaproveita as faixas e playlists carregadas quando a biblioteca do Desktop 3.30.0 ou superior continua igual.

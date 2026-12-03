@@ -1,5 +1,9 @@
 # Cobre Mobile — status
 
+## 0.58.0 — atualização incremental
+
+- Com Desktop 3.31.0, atualiza as faixas e playlists da conexão atual a partir das mudanças. Revisões incompatíveis voltam automaticamente ao catálogo completo.
+
 ## 0.57.0 — atualização mais leve da biblioteca
 
 - Com o Desktop 3.30.0, uma atualização sem mudanças reaproveita as faixas e playlists da conexão atual sem baixar nem gravar novamente o catálogo.

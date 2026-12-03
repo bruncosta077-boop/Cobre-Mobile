@@ -5,6 +5,7 @@ import android.os.SystemClock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -16,13 +17,15 @@ data class DesktopLibrarySnapshot(
     val catalogResponseMs: Long,
     val playlists: List<DesktopPlaylist> = emptyList(),
     val playlistsLimited: Boolean = false,
-    val revalidated: Boolean = false,
+    val tracksUnchanged: Boolean = false,
 )
 class DesktopLibraryException(message: String, val statusCode: Int) : IllegalStateException(message)
 
 class DesktopLibraryRepository {
     private data class CatalogKey(val origin: String, val hostId: String, val grantId: String)
-    private data class CachedCatalog(val key: CatalogKey, val etag: String, val snapshot: DesktopLibrarySnapshot)
+    private data class CachedCatalog(
+        val key: CatalogKey, val etag: String, val snapshot: DesktopLibrarySnapshot, val playlists: CatalogPlaylistRows,
+    )
     @Volatile private var recentCatalog: CachedCatalog? = null
 
     fun cacheOrigin(address:String):String=runCatching{parseOrigin(address)}.getOrElse{throw IllegalArgumentException("O endereço salvo do Desktop não é válido.")}
@@ -51,10 +54,14 @@ class DesktopLibraryRepository {
         loadLegacy(address)
     }
 
-    suspend fun loadAuthorized(origin: String, grantToken: String, hostId: String? = null, grantId: String? = null): DesktopLibrarySnapshot = withContext(Dispatchers.IO) {
+    suspend fun loadAuthorized(origin: String, grantToken: String, hostId: String? = null, grantId: String? = null): DesktopLibrarySnapshot =
+        withContext(Dispatchers.IO) { requestCatalog(origin, grantToken, hostId, grantId) }
+
+    private fun requestCatalog(origin: String, grantToken: String, hostId: String?, grantId: String?,
+                               useRevision: Boolean = true): DesktopLibrarySnapshot {
         val base = parseOrigin(origin)
         val key = if (hostId != null && grantId != null) CatalogKey(base, hostId, grantId) else null
-        val cached = recentCatalog?.takeIf { it.key == key }
+        val cached = recentCatalog?.takeIf { useRevision && it.key == key }
         val startedAt = SystemClock.elapsedRealtime()
         val endpoint = Uri.parse(base).buildUpon().appendPath("v1").appendPath("library").apply {
             if (hostId != null) appendQueryParameter("include", "playlists")
@@ -68,19 +75,23 @@ class DesktopLibraryRepository {
             setRequestProperty("Accept", "application/json")
             setRequestProperty("Cache-Control", "no-store")
             setRequestProperty("Authorization", "Bearer $grantToken")
-            if (cached != null) setRequestProperty("If-None-Match", cached.etag)
+            if (cached != null) {
+                setRequestProperty("If-None-Match", cached.etag)
+                setRequestProperty("X-Cobre-Catalog-Delta", "1")
+            }
         }
+        var incremental = false
         val (payload, etag) = try {
             val status = connection.responseCode
             if (status == HttpURLConnection.HTTP_NOT_MODIFIED && cached != null) {
-                return@withContext cached.snapshot.copy(
+                return cached.snapshot.copy(
                     catalogResponseMs = (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0),
-                    revalidated = true,
+                    tracksUnchanged = true,
                 )
             }
             if (status != HttpURLConnection.HTTP_OK) {
-                if (cached != null && (status == HttpURLConnection.HTTP_UNAUTHORIZED || status == HttpURLConnection.HTTP_FORBIDDEN)) {
-                    if (recentCatalog === cached) recentCatalog = null
+                if (status == HttpURLConnection.HTTP_UNAUTHORIZED || status == HttpURLConnection.HTTP_FORBIDDEN) {
+                    if (recentCatalog?.key == key) recentCatalog = null
                 }
                 val detail = connection.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
                 throw DesktopLibraryException(when(status) {
@@ -94,42 +105,59 @@ class DesktopLibraryRepository {
                     else -> "Desktop respondeu HTTP $status ${detail.take(100)}".trim()
                 }, status)
             }
+            incremental = connection.getHeaderField("X-Cobre-Catalog-Delta") == "1"
             JSONObject(connection.inputStream.bufferedReader().use { it.readText() }) to connection.getHeaderField("ETag")
+        } catch (error: JSONException) {
+            if (!incremental) throw error
+            null to null
         } finally { connection.disconnect() }
-        val tracks = payload.optJSONArray("tracks")
-                ?: throw IllegalStateException("O Desktop retornou um catálogo inválido.")
-        val items = buildList(tracks.length()) {
-                for (index in 0 until tracks.length()) {
-                    val row = tracks.optJSONObject(index) ?: continue
-                    val id = row.optInt("id", -1)
-                    if (id < 0) continue
-                    val stream = Uri.parse(base).buildUpon().appendPath("v1").appendPath("tracks")
-                        .appendPath(id.toString()).appendPath("stream").build()
-                    val artist = row.optString("artist").takeIf(String::isNotBlank) ?: "Artista desconhecido"
-                    add(Track(-id.toLong() - 1, stream,
-                        row.optString("title").takeIf(String::isNotBlank) ?: "Faixa sem título", artist,
-                        row.optString("albumArtist", "").takeUnless { it.isBlank() || it == "null" } ?: artist,
-                        row.optString("album").takeIf(String::isNotBlank) ?: "Sem álbum",
-                        row.optInt("trackNumber").coerceAtLeast(0), row.optInt("discNumber").coerceIn(0, 9999),
-                        row.optLong("durationSeconds").coerceAtLeast(0) * 1_000L,
-                        row.optInt("year").coerceAtLeast(0),
-                        desktopHostId = hostId,
-                        albumEditionId = row.optString("albumEditionId", "").takeIf(catalogEditionId::matches)))
-                }
+        val revision = etag?.takeIf(catalogTag::matches)
+        val (items, playlistRows) = if (incremental) {
+            val merged = runCatching {
+                requireNotNull(payload)
+                requireNotNull(cached)
+                requireNotNull(revision)
+                applyCatalogDelta(payload, cached.etag, cached.snapshot.tracks, { (-it.id - 1).toInt() },
+                    { parseTrack(it, base, hostId) }) to cached.playlists.updatedBy(payload)
+            }.getOrNull()
+            merged ?: if (useRevision) return requestCatalog(origin, grantToken, hostId, grantId, useRevision = false)
+                else throw IllegalStateException("O Desktop retornou um catálogo incremental inválido.")
+        } else {
+            checkNotNull(payload)
+            val tracks = payload.optJSONArray("tracks") ?: error("O Desktop retornou um catálogo inválido.")
+            val parsed = buildList(tracks.length()) {
+                for (i in 0 until tracks.length()) tracks.optJSONObject(i)?.let { parseTrack(it, base, hostId) }?.let(::add)
             }
-        val playlists = if (hostId == null) emptyList() else readPlaylists(payload, items)
-        val snapshot = DesktopLibrarySnapshot(items, (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0),
-            playlists, payload.optBoolean("playlistsLimited"))
-        if (key != null) {
-            recentCatalog = etag?.takeIf { catalogTag.matches(it) }?.let { CachedCatalog(key, it, snapshot) }
+            parsed to CatalogPlaylistRows(payload)
         }
-        snapshot
+        val playlists = if (hostId == null) emptyList() else readPlaylists(playlistRows.rows, items)
+        val snapshot = DesktopLibrarySnapshot(items, (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0),
+            playlists, playlistRows.limited, tracksUnchanged = items === cached?.snapshot?.tracks)
+        if (key != null) {
+            recentCatalog = revision?.let { CachedCatalog(key, it, snapshot, playlistRows) }
+        }
+        return snapshot
     }
 
     private val catalogTag = Regex("\"[0-9a-f]{64}\"")
 
-    private fun readPlaylists(payload: JSONObject, tracks: List<Track>): List<DesktopPlaylist> {
-        val rows = payload.optJSONArray("playlists") ?: return emptyList()
+    private fun parseTrack(row: JSONObject, base: String, hostId: String?): Track? {
+        val id = row.optInt("id", -1)
+        if (id < 0) return null
+        val stream = Uri.parse(base).buildUpon().appendPath("v1").appendPath("tracks")
+            .appendPath(id.toString()).appendPath("stream").build()
+        val artist = row.optString("artist").takeIf(String::isNotBlank) ?: "Artista desconhecido"
+        return Track(-id.toLong() - 1, stream,
+            row.optString("title").takeIf(String::isNotBlank) ?: "Faixa sem título", artist,
+            row.optString("albumArtist", "").takeUnless { it.isBlank() || it == "null" } ?: artist,
+            row.optString("album").takeIf(String::isNotBlank) ?: "Sem álbum",
+            row.optInt("trackNumber").coerceAtLeast(0), row.optInt("discNumber").coerceIn(0, 9999),
+            row.optLong("durationSeconds").coerceAtLeast(0) * 1_000L, row.optInt("year").coerceAtLeast(0),
+            desktopHostId = hostId, albumEditionId = row.optString("albumEditionId", "").takeIf(catalogEditionId::matches))
+    }
+
+    private fun readPlaylists(rows: JSONArray?, tracks: List<Track>): List<DesktopPlaylist> {
+        if (rows == null) return emptyList()
         val byId = tracks.associateBy { (-it.id - 1).toInt() }
         val seen = HashSet<String>()
         return buildList {
