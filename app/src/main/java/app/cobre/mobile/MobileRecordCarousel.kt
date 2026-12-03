@@ -1,5 +1,13 @@
 package app.cobre.mobile
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
@@ -65,6 +73,8 @@ internal fun MobileRecordCarousel(
     onPlay: (List<Track>) -> Unit,
     onQueue: (List<Track>) -> Unit,
     onRepair: (Album) -> Unit,
+    opening: Boolean,
+    artwork: @Composable (Album) -> Modifier,
 ) {
     if (albums.isEmpty()) return
     val initialPage = remember(albums) { albums.indexOfFirst { it.key == selectedKey }.coerceAtLeast(0) }
@@ -119,7 +129,12 @@ internal fun MobileRecordCarousel(
                         onLongClick = { menu = true },
                     ),
                 ) {
-                    Canvas(Modifier.align(Alignment.CenterEnd).padding(end = 3.dp).size(height * .91f)) {
+                    val retract by animateFloatAsState(
+                        if (opening && page == index) 1f else 0f, tween(145, easing = WarmEasing),
+                        label = "disc-retract",
+                    )
+                    Canvas(Modifier.align(Alignment.CenterEnd).padding(end = 3.dp).size(height * .91f)
+                        .graphicsLayer { translationX = -width.toPx() * .16f * retract; alpha = 1f - retract }) {
                         val radius = size.minDimension / 2f
                         drawCircle(Color(0xFF181513), radius)
                         for (ring in 1..9) {
@@ -128,7 +143,7 @@ internal fun MobileRecordCarousel(
                         drawCircle(accent.copy(alpha = .7f), radius * .24f)
                         drawCircle(Color(0xFF181513), radius * .035f)
                     }
-                    Cover(album.tracks.firstOrNull(), Modifier.align(Alignment.CenterStart).size(height)
+                    Cover(album.tracks.firstOrNull(), Modifier.align(Alignment.CenterStart).then(artwork(album)).size(height)
                         .clip(shape).border(if (page == index) 1.5.dp else 1.dp, if (page == index) accent else CobreColors.Linha, shape),
                         thumbnail = true)
                     AlbumLayoutMenu(menu, { menu = false }, album, { onSelection(it.key); onOpen(it) }, onPlay, onQueue, onRepair)
@@ -139,6 +154,37 @@ internal fun MobileRecordCarousel(
             val caption = listOfNotNull(selected.artist.takeIf(String::isNotBlank), selected.year.takeIf { it > 0 }?.toString(), "${index + 1} de ${albums.size}")
             Text(caption.joinToString(" · "), color = CobreColors.Pedra, style = MaterialTheme.typography.bodySmall,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp))
+        }
+    }
+}
+
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+internal fun RecordAlbumTransition(
+    album: Album?,
+    browse: @Composable (Boolean, @Composable (Album) -> Modifier) -> Unit,
+    detail: @Composable (Album, Modifier) -> Unit,
+) {
+    SharedTransitionLayout(Modifier.fillMaxSize()) {
+        AnimatedContent(
+            targetState = album,
+            contentKey = { it?.key },
+            transitionSpec = {
+                fadeIn(tween(durationMillis = 185, delayMillis = 45)) togetherWith fadeOut(tween(175))
+            },
+            label = "record-album",
+        ) { shown ->
+            val visibility = this
+            val cover: @Composable (Album) -> Modifier = { record ->
+                Modifier.sharedElement(
+                    rememberSharedContentState(record.key),
+                    animatedVisibilityScope = visibility,
+                    boundsTransform = { _, _ -> tween(285, easing = WarmEasing) },
+                )
+            }
+            if (shown == null) browse(album != null, cover)
+            else detail(shown, cover(shown))
         }
     }
 }

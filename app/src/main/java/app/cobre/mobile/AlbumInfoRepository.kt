@@ -30,6 +30,15 @@ data class AlbumInfo(val edition: AlbumEdition, val labels: List<String>, val tr
 
 /** Credits are only shown after an exact artist/title match and an explicit release edition choice. */
 class AlbumInfoRepository {
+    internal suspend fun findOriginalReleaseDate(album: Album): ReleaseDateLookup? = withContext(Dispatchers.IO) {
+        coroutineContext.ensureActive()
+        MusicBrainzRateLimiter.waitForSlot()
+        val terms = "releasegroup:" + quoteSearch(album.title.take(160)) +
+            " AND artistname:" + quoteSearch(album.artist.take(160))
+        val endpoint = "https://musicbrainz.org/ws/2/release-group/?query=${encode(terms)}&limit=25&fmt=json"
+        val rows = requestJson(endpoint)?.optJSONArray("release-groups") ?: return@withContext null
+        ReleaseDateLookup(confirmedAlbumDate(rows, album.artist, album.title))
+    }
     suspend fun findEditions(album: Album): List<AlbumEdition> = withContext(Dispatchers.IO) {
         val artist = album.tracks.firstOrNull()?.albumArtist?.takeIf(String::isNotBlank) ?: album.artist
         if (artist.isBlank() || album.title.isBlank()) return@withContext emptyList()

@@ -53,6 +53,14 @@ class MobileSettings(context: Context) {
         albumLayout = layout
         appearancePrefs.edit().putString("album_layout", layout.key).apply()
     }
+    internal var albumOrder by mutableStateOf(AlbumOrder.fromKey(appearancePrefs.getString("album_order", null)))
+        private set
+
+    internal fun saveAlbumOrder(order: AlbumOrder) {
+        albumOrder = order
+        appearancePrefs.edit().putString("album_order", order.key).apply()
+    }
+
     var dynamicAlbumColors by mutableStateOf(appearancePrefs.getBoolean("dynamic_album_colors", false))
         private set
     internal var progressStyle by mutableStateOf(ProgressStyle.fromKey(appearancePrefs.getString("progress_style", null)))

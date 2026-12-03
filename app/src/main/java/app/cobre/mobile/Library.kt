@@ -60,10 +60,34 @@ internal fun Track.albumGroupKey(): String {
     return titleKey + "\u0000local\u0000" + editionFolder.lowercase()
 }
 
-data class Album(val artist: String, val title: String, val year: Int, val tracks: List<Track>) {
+data class Album(
+    val artist: String, val title: String, val year: Int, val tracks: List<Track>, val releaseDate: String = "",
+) {
     val key: String get() = tracks.firstOrNull()?.albumGroupKey() ?: "${artist.lowercase()}|${title.lowercase()}"
 }
 data class Artist(val name: String, val albums: List<Album>, val tracks: List<Track>)
+
+internal enum class AlbumOrder(val key: String, val label: String) {
+    Artist("artist", "Artista · primeiro ao último"),
+    Release("release", "Ano · mais antigos primeiro");
+
+    fun arrange(albums: List<Album>): List<Album> = when (this) {
+        Artist -> albums.sortedWith(byArtistThenRelease)
+        Release -> albums.sortedWith(byReleaseThenArtist)
+    }
+
+    companion object {
+        private val artistName: (Album) -> String = { it.artist.lowercase() }
+        private val releaseYear: (Album) -> Int = { it.year.takeIf { year -> year > 0 } ?: Int.MAX_VALUE }
+        private val title: (Album) -> String = { it.title.lowercase() }
+        private val date: (Album) -> String = { it.releaseDate }
+        private val byArtistThenRelease = compareBy(artistName, releaseYear, date, title, Album::key)
+        private val byReleaseThenArtist = compareBy(releaseYear, date, artistName, title, Album::key)
+
+        fun fromKey(key: String?) = entries.firstOrNull { it.key == key } ?: Artist
+    }
+}
+
 
 class LocalLibrary(private val context: Context) {
     suspend fun load(folderUri: Uri? = null): List<Track> = withContext(Dispatchers.IO) {
@@ -174,7 +198,7 @@ class LocalLibrary(private val context: Context) {
         .map { (_, group) ->
             val sorted = group.sortedWith(compareBy<Track>({ it.discNumber.coerceAtLeast(1) }, { it.trackNumber.takeIf { n -> n > 0 } ?: Int.MAX_VALUE }, { it.title.lowercase() }))
             Album(sorted.first().albumArtist, sorted.first().album, sorted.map(Track::year).firstOrNull { it > 0 } ?: 0, sorted)
-        }.sortedWith(compareBy({ it.artist.lowercase() }, { it.title.lowercase() }))
+        }.let(AlbumOrder.Artist::arrange)
 
     fun artists(tracks: List<Track>): List<Artist> = artistsFromAlbums(albums(tracks))
 

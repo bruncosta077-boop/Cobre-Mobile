@@ -120,7 +120,10 @@ import androidx.compose.ui.unit.sp
 }
 
 /** Abas sublinhadas em cobre, com um texto opcional em mono à direita. */
-@Composable internal fun CobreTabs(items: List<String>, selected: Int, trailing: String?, modifier: Modifier = Modifier, onSelect: (Int) -> Unit) {
+@Composable internal fun CobreTabs(
+    items: List<String>, selected: Int, trailing: String?, modifier: Modifier = Modifier,
+    trailingAction: (@Composable () -> Unit)? = null, onSelect: (Int) -> Unit,
+) {
     val accent = MaterialTheme.colorScheme.primary
     Box(modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
         Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(1.dp).background(CobreColors.Linha))
@@ -139,6 +142,7 @@ import androidx.compose.ui.unit.sp
             Spacer(Modifier.weight(1f))
             if (trailing != null) Text(trailing, color = CobreColors.Apagado, fontFamily = CobreMono, fontWeight = FontWeight.Medium,
                 fontSize = 10.5.sp, modifier = Modifier.padding(bottom = 12.dp))
+            trailingAction?.invoke()
         }
     }
 }

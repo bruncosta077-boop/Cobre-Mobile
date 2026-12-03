@@ -100,9 +100,16 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 }
 
 @Composable internal fun LibraryPage(tracks:List<Track>,library:LocalLibrary,collections:LibraryCollections,offlineTracks:List<Track>,downloadMessage:String,downloadProgress:Int,activeDownload:String?,onDownload:(Track)->Unit,onDownloadBatch:(List<Track>,String)->Unit,tab:LibraryTab,query:String,album:Album?,artist:Artist?,source:LibrarySource,sourceCounts:Map<LibrarySource,Int>,desktopStatus:String,onOpenConnections:()->Unit,onSource:(LibrarySource)->Unit,onTab:(LibraryTab)->Unit,onAlbum:(Album)->Unit,onArtist:(Artist)->Unit,onBack:()->Unit,onPlay:(List<Track>,Int)->Unit,onQueue:(Track)->Unit,onSearchCovers:(Album)->Unit,onAlbumInfo:(Album)->Unit,onRepair:(Album)->Unit,currentUri:Uri?=null,albumGridState:LazyGridState=rememberLazyGridState(),albumLayout:MobileAlbumLayout=MobileAlbumLayout.Square,
-    selectedRecord:String?=null,onRecordSelected:(String)->Unit={}){
-    if(album!=null){AlbumPage(album,collections,onBack,onPlay,onQueue,onDownloadBatch,{onSearchCovers(album)},{onAlbumInfo(album)},{onRepair(album)});return}
-    if(artist!=null){Column{Row(Modifier.fillMaxWidth().padding(16.dp),verticalAlignment=Alignment.CenterVertically){IconButton(onClick=onBack){Icon(Icons.Default.ArrowBack,"Voltar",tint=MaterialTheme.colorScheme.primary)};Column{Text(artist.name,color=Tx,style=MaterialTheme.typography.titleLarge);Text("${artist.albums.size} álbuns · ${artist.tracks.size} faixas",color=Mu,style=MaterialTheme.typography.labelSmall)}};AlbumGrid(artist.albums,onAlbum,{onPlay(it,0)},{albumTracks->albumTracks.forEach(onQueue)},currentUri,onRepair,layout=albumLayout.takeUnless{it==MobileAlbumLayout.Records}?:MobileAlbumLayout.Square)};return}
+    selectedRecord:String?=null,onRecordSelected:(String)->Unit={},albumOrder:AlbumOrder=AlbumOrder.Artist,
+    onAlbumOrder:(AlbumOrder)->Unit={}){
+    var pendingDates by androidx.compose.runtime.saveable.rememberSaveable(artist?.name) { mutableStateOf(false) }
+    val recordMotion = artist == null && tab == LibraryTab.Albums &&
+        albumLayout == MobileAlbumLayout.Records && animationsEnabled()
+    val detail: @Composable (Album, Modifier) -> Unit = { item, artwork ->
+        AlbumPage(item, collections, onBack, onPlay, onQueue, onDownloadBatch,
+            { onSearchCovers(item) }, { onAlbumInfo(item) }, { onRepair(item) }, artwork)
+    }
+    if (album != null && !recordMotion) { detail(album, Modifier); return }
     val q=query.trim().lowercase()
     val trackSnapshotIdentity=IdentityKey(tracks)
     val filtered by produceState(tracks, trackSnapshotIdentity, q) {
@@ -115,61 +122,141 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
         }
     }
     val filteredIdentity=IdentityKey(filtered)
-    val libraryViews by produceState<LibraryViews?>(null,library,trackSnapshotIdentity,filteredIdentity){
+    val allAlbums by produceState<List<Album>?>(null, library, trackSnapshotIdentity) {
+        value = withContext(Dispatchers.Default) { library.albums(tracks) }
+    }
+    val rawCatalog = allAlbums
+    val context = LocalContext.current.applicationContext
+    val releaseDates = remember(context) { AlbumReleaseDates(context) }
+    val datedCatalog by produceState<List<Album>?>(null, IdentityKey(rawCatalog)) {
+        val current = rawCatalog ?: return@produceState
+        releaseDates.resolve(current) { value = it }
+    }
+    val catalog = datedCatalog
+    val libraryViews by produceState<LibraryViews?>(null,library,IdentityKey(catalog),filteredIdentity,albumOrder){
         value = withContext(Dispatchers.Default) {
-            val allAlbums = library.albums(tracks)
+            val allAlbums = catalog ?: return@withContext null
             val visible = if (filtered === tracks) allAlbums else {
                 val matches = filtered.mapTo(hashSetOf()) { it.uri }
                 allAlbums.filter { album -> album.tracks.any { it.uri in matches } }
             }
-            LibraryViews(visible, library.artistsFromAlbums(visible))
+            val (dated, pending) = visible.partition { it.year > 0 }
+            LibraryViews(albumOrder.arrange(dated), pending, library.artistsFromAlbums(AlbumOrder.Artist.arrange(visible)))
         }
     }
-    Column(Modifier.fillMaxSize()){
-        CobrePillRow(Modifier.padding(top=6.dp)){
-            LibrarySource.entries.forEach{item->
-                val icon=when(item){LibrarySource.All->Icons.Default.LibraryMusic;LibrarySource.Phone->Icons.Default.PhoneAndroid;LibrarySource.Desktop->Icons.Default.Computer;LibrarySource.Downloaded->Icons.Default.Download}
-                CobrePill(item.label,sourceCounts[item]?:0,item==source,icon){onSource(item)}
+    if (artist != null) {
+        val current = libraryViews?.artists?.firstOrNull { it.name == artist.name } ?: artist
+        val pending = current.albums.count { it.year <= 0 }
+        val available = current.albums.filter { (it.year <= 0) == pendingDates }
+        Column {
+            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Voltar", tint = MaterialTheme.colorScheme.primary) }
+                Column(Modifier.weight(1f)) {
+                    Text(current.name, color = Tx, style = MaterialTheme.typography.titleLarge)
+                    Text(if (pendingDates) "Datas a confirmar" else "${current.albums.size} álbuns · ${current.tracks.size} faixas",
+                        color = Mu, style = MaterialTheme.typography.labelSmall)
+                }
+                if (pending > 0 || pendingDates) AlbumOrderMenu(
+                    AlbumOrder.Artist, onAlbumOrder, pending, pendingDates, { pendingDates = it }, allowOrdering = false,
+                )
             }
+            if (available.isEmpty()) AlbumDateEmpty(pendingDates, pending) { pendingDates = !pendingDates }
+            else AlbumGrid(available, onAlbum, { onPlay(it, 0) }, { it.forEach(onQueue) }, currentUri, onRepair,
+                layout = if (albumLayout == MobileAlbumLayout.Round) albumLayout else MobileAlbumLayout.Square)
         }
-        if(downloadMessage.isNotBlank()) CobreCard(Modifier.padding(start=16.dp,end=16.dp,top=10.dp)){
-            Column(Modifier.fillMaxWidth().padding(vertical=6.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-                Text(downloadMessage,color=CobreColors.Creme,style=MaterialTheme.typography.bodySmall,maxLines=2,overflow=TextOverflow.Ellipsis)
-                if(activeDownload!=null) LinearProgressIndicator(progress={downloadProgress/100f},modifier=Modifier.fillMaxWidth(),color=MaterialTheme.colorScheme.primary,trackColor=CobreColors.Trilho)
-            }
-        }
-        if(source==LibrarySource.All||source==LibrarySource.Desktop){
-            val desktopConnected=desktopStatus.startsWith("Computador conectado")
-            val desktopLoading=desktopStatus.startsWith("Conectando")
-            val statusLabel=when{desktopConnected->"Computador conectado · ${sourceCounts[LibrarySource.Desktop]?:0} faixas";desktopLoading->"Conectando ao Desktop…";desktopStatus.isBlank()->"Computador não conectado · entre no mesmo Cobre ID e leia o QR do Desktop";else->desktopStatus}
-            // Status do computador numa linha discreta, como a barra de status do Desktop.
-            Row(Modifier.fillMaxWidth().padding(start=18.dp,end=6.dp,top=6.dp),verticalAlignment=Alignment.CenterVertically){
-                val dot=if(desktopConnected)CobreColors.Patina else if(desktopLoading)MaterialTheme.colorScheme.primary else CobreColors.Pedra
-                Box(Modifier.size(7.dp).clip(CircleShape).background(dot))
-                Text(statusLabel,color=CobreColors.Pedra,style=MaterialTheme.typography.bodySmall,maxLines=2,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f).padding(start=8.dp))
-                TextButton(onClick=onOpenConnections){Text(if(desktopConnected)"Conexão" else "Conectar",color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.SemiBold,maxLines=1)}
-            }
-        }
-        CobreTabs(listOf("Álbuns","Artistas","Faixas"),tab.ordinal,"${filtered.size} faixas",Modifier.padding(top=4.dp)){onTab(LibraryTab.entries[it])}
-        when{filtered.isEmpty()->EmptyState(Icons.Default.LibraryMusic,if(source==LibrarySource.Downloaded)"Nenhuma faixa baixada" else if(q.isBlank())"Sua biblioteca está vazia" else "Nada encontrado",if(source==LibrarySource.Downloaded)"Na aba Computador, abra Faixas e toque no ícone de download para ouvir sem conexão." else if(q.isBlank()&&desktopStatus.isNotBlank()&&!desktopStatus.startsWith("Computador conectado"))desktopStatus else if(q.isBlank())"Conecte o computador para acessar sua coleção, ou escolha uma pasta local nas configurações." else "Tente outro nome de faixa, álbum ou artista.",actionLabel=if(source==LibrarySource.Downloaded)"" else "Conectar computador",action=if(source==LibrarySource.Downloaded)null else onOpenConnections)
-            tab == LibraryTab.Albums -> {
-                val available = libraryViews?.albums
-                when {
-                    available == null -> Loading("Organizando álbuns…")
-                    albumLayout == MobileAlbumLayout.Records -> MobileRecordCarousel(
-                        available, selectedRecord, onRecordSelected, onAlbum,
-                        { onPlay(it, 0) }, { it.forEach(onQueue) }, onRepair,
-                    )
-                    else -> AlbumGrid(available, onAlbum, { onPlay(it, 0) }, { it.forEach(onQueue) },
-                        currentUri, onRepair, albumGridState, albumLayout)
+        return
+    }
+    val browse: @Composable (Boolean, @Composable (Album) -> Modifier) -> Unit = { opening, artwork ->
+        Column(Modifier.fillMaxSize()){
+            CobrePillRow(Modifier.padding(top=6.dp)){
+                LibrarySource.entries.forEach{item->
+                    val icon=when(item){LibrarySource.All->Icons.Default.LibraryMusic;LibrarySource.Phone->Icons.Default.PhoneAndroid;LibrarySource.Desktop->Icons.Default.Computer;LibrarySource.Downloaded->Icons.Default.Download}
+                    CobrePill(item.label,sourceCounts[item]?:0,item==source,icon){onSource(item)}
                 }
             }
-            tab==LibraryTab.Artists->if(libraryViews==null)Loading("Organizando artistas…")else ArtistList(libraryViews!!.artists,onArtist)
-            else->TrackList(filtered,{i->onPlay(filtered,i)},onQueue,collections,offlineTracks,activeDownload,onDownload,currentUri)}
+            if(downloadMessage.isNotBlank()) CobreCard(Modifier.padding(start=16.dp,end=16.dp,top=10.dp)){
+                Column(Modifier.fillMaxWidth().padding(vertical=6.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                    Text(downloadMessage,color=CobreColors.Creme,style=MaterialTheme.typography.bodySmall,maxLines=2,overflow=TextOverflow.Ellipsis)
+                    if(activeDownload!=null) LinearProgressIndicator(progress={downloadProgress/100f},modifier=Modifier.fillMaxWidth(),color=MaterialTheme.colorScheme.primary,trackColor=CobreColors.Trilho)
+                }
+            }
+            if(source==LibrarySource.All||source==LibrarySource.Desktop){
+                val desktopConnected=desktopStatus.startsWith("Computador conectado")
+                val desktopLoading=desktopStatus.startsWith("Conectando")
+                val statusLabel=when{desktopConnected->"Computador conectado · ${sourceCounts[LibrarySource.Desktop]?:0} faixas";desktopLoading->"Conectando ao Desktop…";desktopStatus.isBlank()->"Computador não conectado · entre no mesmo Cobre ID e leia o QR do Desktop";else->desktopStatus}
+                // Status do computador numa linha discreta, como a barra de status do Desktop.
+                Row(Modifier.fillMaxWidth().padding(start=18.dp,end=6.dp,top=6.dp),verticalAlignment=Alignment.CenterVertically){
+                    val dot=if(desktopConnected)CobreColors.Patina else if(desktopLoading)MaterialTheme.colorScheme.primary else CobreColors.Pedra
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(dot))
+                    Text(statusLabel,color=CobreColors.Pedra,style=MaterialTheme.typography.bodySmall,maxLines=2,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f).padding(start=8.dp))
+                    TextButton(onClick=onOpenConnections){Text(if(desktopConnected)"Conexão" else "Conectar",color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.SemiBold,maxLines=1)}
+                }
+            }
+            val orderAction: (@Composable () -> Unit)? = if (tab == LibraryTab.Albums && !filtered.isEmpty()) {
+                { AlbumOrderMenu(albumOrder, onAlbumOrder, libraryViews?.pending?.size ?: 0, pendingDates, { pendingDates = it }) }
+            } else null
+            CobreTabs(listOf("Álbuns","Artistas","Faixas"), tab.ordinal, if (orderAction == null) "${filtered.size} faixas" else null,
+                Modifier.padding(top = 4.dp), trailingAction = orderAction) { onTab(LibraryTab.entries[it]) }
+            when{filtered.isEmpty()->EmptyState(Icons.Default.LibraryMusic,if(source==LibrarySource.Downloaded)"Nenhuma faixa baixada" else if(q.isBlank())"Sua biblioteca está vazia" else "Nada encontrado",if(source==LibrarySource.Downloaded)"Na aba Computador, abra Faixas e toque no ícone de download para ouvir sem conexão." else if(q.isBlank()&&desktopStatus.isNotBlank()&&!desktopStatus.startsWith("Computador conectado"))desktopStatus else if(q.isBlank())"Conecte o computador para acessar sua coleção, ou escolha uma pasta local nas configurações." else "Tente outro nome de faixa, álbum ou artista.",actionLabel=if(source==LibrarySource.Downloaded)"" else "Conectar computador",action=if(source==LibrarySource.Downloaded)null else onOpenConnections)
+                tab == LibraryTab.Albums -> {
+                    val catalog = libraryViews
+                    val available = if (pendingDates) catalog?.pending else catalog?.albums
+                    when {
+                        available == null -> Loading("Organizando álbuns…")
+                        available.isEmpty() -> AlbumDateEmpty(pendingDates, catalog?.pending?.size ?: 0) { pendingDates = !pendingDates }
+                        albumLayout == MobileAlbumLayout.Records -> MobileRecordCarousel(
+                            available, selectedRecord, onRecordSelected, onAlbum,
+                            { onPlay(it, 0) }, { it.forEach(onQueue) }, onRepair, opening, artwork,
+                        )
+                        else -> AlbumGrid(available, onAlbum, { onPlay(it, 0) }, { it.forEach(onQueue) },
+                            currentUri, onRepair, albumGridState, albumLayout)
+                    }
+                }
+                tab==LibraryTab.Artists->if(libraryViews==null)Loading("Organizando artistas…")else ArtistList(libraryViews!!.artists,onArtist)
+                else->TrackList(filtered,{i->onPlay(filtered,i)},onQueue,collections,offlineTracks,activeDownload,onDownload,currentUri)}
+        }
+    }
+    if (recordMotion) RecordAlbumTransition(album, browse, detail)
+    else browse(false) { Modifier }
+}
+
+@Composable
+private fun AlbumOrderMenu(
+    order: AlbumOrder, onOrder: (AlbumOrder) -> Unit, pending: Int, showPending: Boolean,
+    onPending: (Boolean) -> Unit, allowOrdering: Boolean = true,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { expanded = true }, modifier = Modifier.size(44.dp)) {
+            Icon(Icons.Default.Sort, "Ordenar álbuns", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(19.dp))
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            if (allowOrdering) AlbumOrder.entries.forEach { option ->
+                DropdownMenuItem(text = { Text(option.label) },
+                    trailingIcon = { if (option == order) Icon(Icons.Default.Check, "Selecionado") },
+                    onClick = { expanded = false; onPending(false); if (option != order) onOrder(option) })
+            }
+            if (pending > 0 || showPending) {
+                DropdownMenuItem(
+                    text = { Text(if (showPending) "Ver discografia" else "Datas a confirmar ($pending)") },
+                    leadingIcon = { Icon(Icons.Default.Event, null) },
+                    onClick = { expanded = false; onPending(!showPending) },
+                )
+            }
+        }
     }
 }
 
-internal data class LibraryViews(val albums:List<Album>,val artists:List<Artist>)
+@Composable
+private fun AlbumDateEmpty(showPending: Boolean, pending: Int, onToggle: () -> Unit) {
+    if (showPending) EmptyState(Icons.Default.Event, "Nenhuma data pendente", "Os álbuns já estão disponíveis na discografia.",
+        actionLabel = "Ver discografia", action = onToggle)
+    else EmptyState(Icons.Default.Event, "Datas a confirmar",
+        "O Cobre procura as datas dos lançamentos. Você também pode abrir um álbum e corrigir os metadados.",
+        actionLabel = if (pending > 0) "Ver álbuns" else "", action = if (pending > 0) onToggle else null)
+}
+
+internal data class LibraryViews(val albums: List<Album>, val pending: List<Album>, val artists: List<Artist>)
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable internal fun AlbumGrid(albums:List<Album>,onClick:(Album)->Unit,onPlayAlbum:(List<Track>)->Unit={},onQueueAlbum:(List<Track>)->Unit={},playingUri:Uri?=null,onRepair:(Album)->Unit,state:LazyGridState=rememberLazyGridState(),layout:MobileAlbumLayout=MobileAlbumLayout.Square){
@@ -268,13 +355,13 @@ internal fun AlbumRepairMenuItem(onRepair: () -> Unit) {
 }
 
 @Composable
-private fun AlbumCoverWithRepairMenu(album: Album, onRepair: () -> Unit) {
+private fun AlbumCoverWithRepairMenu(album: Album, onRepair: () -> Unit, artwork: Modifier) {
     var expanded by remember(album.key) { mutableStateOf(false) }
     val openMenu = { expanded = true }
     Box {
         Cover(
             album.tracks.first(),
-            Modifier.fillMaxWidth().aspectRatio(1.05f).clip(RoundedCornerShape(14.dp))
+            artwork.fillMaxWidth().aspectRatio(1.05f).clip(RoundedCornerShape(14.dp))
                 .pointerInput(album.key) { detectTapGestures(onLongPress = { openMenu() }) }
                 .semantics { onLongClick(label = "Opções do álbum") { openMenu(); true } },
         )
@@ -287,10 +374,10 @@ private fun AlbumCoverWithRepairMenu(album: Album, onRepair: () -> Unit) {
     }
 }
 
-@Composable internal fun AlbumPage(album:Album,collections:LibraryCollections,onBack:()->Unit,onPlay:(List<Track>,Int)->Unit,onQueue:(Track)->Unit,onDownloadBatch:(List<Track>,String)->Unit,onSearchCovers:()->Unit,onAlbumInfo:()->Unit,onRepair:()->Unit){
+@Composable internal fun AlbumPage(album:Album,collections:LibraryCollections,onBack:()->Unit,onPlay:(List<Track>,Int)->Unit,onQueue:(Track)->Unit,onDownloadBatch:(List<Track>,String)->Unit,onSearchCovers:()->Unit,onAlbumInfo:()->Unit,onRepair:()->Unit,artwork:Modifier=Modifier){
     val scope=rememberCoroutineScope()
     val rating=collections.rating(album)
-    LazyColumn(contentPadding=PaddingValues(bottom=18.dp)){item{Column(Modifier.padding(horizontal=18.dp)){TextButton(onClick=onBack){Icon(Icons.Default.ArrowBack,null,tint=MaterialTheme.colorScheme.primary);Spacer(Modifier.width(6.dp));Text("Biblioteca",color=MaterialTheme.colorScheme.primary)};AlbumCoverWithRepairMenu(album, onRepair);Text(album.title,color=Tx,style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold,maxLines=2,overflow=TextOverflow.Ellipsis,modifier=Modifier.padding(top=14.dp));Text(album.artist,color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.titleMedium);Text("${if(album.year>0)"${album.year} · " else ""}${album.tracks.size} faixas",color=Mu,style=MaterialTheme.typography.bodySmall);Row(verticalAlignment=Alignment.CenterVertically,modifier=Modifier.padding(top=6.dp)){Text("Sua avaliação",color=Mu,style=MaterialTheme.typography.bodySmall);Spacer(Modifier.width(7.dp));(1..5).forEach{star->IconButton(onClick={scope.launch{collections.setRating(album,if(rating==star)0 else star)}},modifier=Modifier.size(30.dp)){Icon(if(star<=rating)Icons.Default.Star else Icons.Default.StarBorder,"${star} estrelas",tint=if(star<=rating)MaterialTheme.colorScheme.primary else Mu,modifier=Modifier.size(20.dp))}}};Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical=12.dp),horizontalArrangement=Arrangement.spacedBy(4.dp),verticalAlignment=Alignment.CenterVertically){Button(onClick={onPlay(album.tracks,0)},colors=ButtonDefaults.buttonColors(containerColor=MaterialTheme.colorScheme.primary),shape=RoundedCornerShape(24.dp)){Icon(Icons.Default.PlayArrow,null);Text("Reproduzir")};TextButton(onClick={onDownloadBatch(album.tracks,"álbum ${album.title}")},enabled=album.tracks.any{it.uri.scheme=="http"}){Icon(Icons.Default.Download,null,tint=MaterialTheme.colorScheme.primary);Text("Offline",color=Tx)};TextButton(onClick={album.tracks.forEach(onQueue)}){Icon(Icons.Default.QueueMusic,null,tint=MaterialTheme.colorScheme.primary);Text("Fila",color=Tx)};TextButton(onClick=onSearchCovers){Icon(Icons.Default.Search,null,tint=MaterialTheme.colorScheme.primary);Text("Capa",color=Tx)};TextButton(onClick=onAlbumInfo){Icon(Icons.Default.AutoStories,null,tint=MaterialTheme.colorScheme.primary);Text("Encarte",color=Tx)}}}}
+    LazyColumn(contentPadding=PaddingValues(bottom=18.dp)){item{Column(Modifier.padding(horizontal=18.dp)){TextButton(onClick=onBack){Icon(Icons.Default.ArrowBack,null,tint=MaterialTheme.colorScheme.primary);Spacer(Modifier.width(6.dp));Text("Biblioteca",color=MaterialTheme.colorScheme.primary)};AlbumCoverWithRepairMenu(album, onRepair, artwork);Text(album.title,color=Tx,style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold,maxLines=2,overflow=TextOverflow.Ellipsis,modifier=Modifier.padding(top=14.dp));Text(album.artist,color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.titleMedium);Text("${if(album.year>0)"${album.year} · " else ""}${album.tracks.size} faixas",color=Mu,style=MaterialTheme.typography.bodySmall);Row(verticalAlignment=Alignment.CenterVertically,modifier=Modifier.padding(top=6.dp)){Text("Sua avaliação",color=Mu,style=MaterialTheme.typography.bodySmall);Spacer(Modifier.width(7.dp));(1..5).forEach{star->IconButton(onClick={scope.launch{collections.setRating(album,if(rating==star)0 else star)}},modifier=Modifier.size(30.dp)){Icon(if(star<=rating)Icons.Default.Star else Icons.Default.StarBorder,"${star} estrelas",tint=if(star<=rating)MaterialTheme.colorScheme.primary else Mu,modifier=Modifier.size(20.dp))}}};Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical=12.dp),horizontalArrangement=Arrangement.spacedBy(4.dp),verticalAlignment=Alignment.CenterVertically){Button(onClick={onPlay(album.tracks,0)},colors=ButtonDefaults.buttonColors(containerColor=MaterialTheme.colorScheme.primary),shape=RoundedCornerShape(24.dp)){Icon(Icons.Default.PlayArrow,null);Text("Reproduzir")};TextButton(onClick={onDownloadBatch(album.tracks,"álbum ${album.title}")},enabled=album.tracks.any{it.uri.scheme=="http"}){Icon(Icons.Default.Download,null,tint=MaterialTheme.colorScheme.primary);Text("Offline",color=Tx)};TextButton(onClick={album.tracks.forEach(onQueue)}){Icon(Icons.Default.QueueMusic,null,tint=MaterialTheme.colorScheme.primary);Text("Fila",color=Tx)};TextButton(onClick=onSearchCovers){Icon(Icons.Default.Search,null,tint=MaterialTheme.colorScheme.primary);Text("Capa",color=Tx)};TextButton(onClick=onAlbumInfo){Icon(Icons.Default.AutoStories,null,tint=MaterialTheme.colorScheme.primary);Text("Encarte",color=Tx)}}}}
         itemsIndexed(album.tracks,key={_,track->track.uri.toString()}){index,t->
             var menu by remember(t.uri){mutableStateOf(false)}
             Row(Modifier.fillMaxWidth().clickable{onPlay(album.tracks,index)}.padding(start=22.dp,end=12.dp,top=7.dp,bottom=7.dp),verticalAlignment=Alignment.CenterVertically){

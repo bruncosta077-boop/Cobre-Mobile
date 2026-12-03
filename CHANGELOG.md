@@ -1,5 +1,11 @@
 # Histórico de versões — Cobre Mobile
 
+## 0.63.0 — Discografia e transição do disco
+
+- Veja os álbuns de cada artista do primeiro ao último lançamento. O ícone de ordenação também abre a cronologia geral da biblioteca.
+- O Cobre consulta o MusicBrainz para preencher as datas ausentes com correspondência de artista e álbum. Datas ainda sem confirmação aparecem pelo filtro **Datas a confirmar**.
+- Ao tocar no disco, a capa desliza até o álbum e o vinil se recolhe. A animação segue a preferência de movimento do Android.
+
 ## 0.62.0 — Visuais dos álbuns
 
 - Em **Ajustes → Aparência → Visual dos álbuns**, escolha grade quadrada, redonda ou carrossel de discos.

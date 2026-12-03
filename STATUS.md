@@ -1,5 +1,11 @@
 # Cobre Mobile — status
 
+## 0.63.0 — Discografia e transição do disco
+
+- A biblioteca organiza cada artista do lançamento mais antigo ao mais recente. O botão de ordenação alterna entre artista e ano de lançamento.
+- Datas faltantes são consultadas em segundo plano e guardadas no celular. A ordem cronológica usa apenas datas de tags ou confirmadas no MusicBrainz.
+- No carrossel, a capa acompanha a abertura e a volta do álbum. O vinil se recolhe durante a abertura.
+
 ## 0.62.0 — Visuais dos álbuns
 
 - Grades redonda e quadrada e carrossel por gesto na biblioteca.

@@ -490,7 +490,11 @@ class MainActivity:ComponentActivity(){
                             player.play(list,index)
                          },player::addToQueue,{selectedAlbum->coverSearchAlbum=selectedAlbum},{selectedAlbum->albumInfoAlbum=selectedAlbum},
                             { selectedAlbum -> repairAlbum = selectedAlbum },playback.queue.getOrNull(playback.currentIndex)?.uri, albumGridState,
-                            settings.albumLayout, selectedRecord, { selectedRecord = it })
+                            settings.albumLayout, selectedRecord, { selectedRecord = it }, settings.albumOrder, { order ->
+                                settings.saveAlbumOrder(order)
+                                selectedRecord = null
+                                albumGridState.requestScrollToItem(0)
+                            })
                     }
                     Page.Queue->QueuePage(playback,player,collections)
                     Page.Collections -> if (showSharedCollection && shared != null) {
