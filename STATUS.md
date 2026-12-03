@@ -1,5 +1,10 @@
 # Cobre Mobile — status
 
+## 0.61.0 — Fluidez e navegação
+
+- Retorno à mesma posição na grade de álbuns e transição do mini player por gesto.
+- Miniaturas com cache limitado e atualização visual do progresso isolada da tela.
+
 ## 0.60.0 — Conexão e reprodução
 
 - Recuperação de áudio remoto preserva a faixa, a fila e a posição em falhas temporárias.

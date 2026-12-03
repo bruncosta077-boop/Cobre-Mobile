@@ -17,6 +17,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -445,8 +452,20 @@ class MainActivity:ComponentActivity(){
         while (activeBatchLabel != null || activeDownload != null) delay(400)
         downloadTracksBatch(pending, "playlists offline")
     }
-    Column(Modifier.fillMaxSize().background(Bg).statusBarsPadding()){
-         if(fullPlayer&&playback.hasItem) PlayerPage(playback,player,accountRepo,desktopOrigin,hasDesktopGrant,settings.vinylPlayer,settings.dynamicAlbumColors,coverArtwork,accountRepo.currentDesktopGrantToken(),settings::saveVinylPlayer,{fullPlayer=false},{queueOpenedFromPlayer=true;fullPlayer=false;navigateTo(Page.Queue,false)},{player.pause()},{track->coverSearchAlbum=Album(track.albumArtist.ifBlank{track.artist},track.album,track.year,listOf(track))},collections,{selectedAlbum->albumInfoAlbum=selectedAlbum},settings.progressStyle,settings::saveProgressStyle)
+    val albumGridState = rememberLazyGridState()
+    val motion = animationsEnabled()
+    AnimatedContent(
+        targetState = fullPlayer && playback.hasItem,
+        modifier = Modifier.fillMaxSize().background(Bg).statusBarsPadding(),
+        transitionSpec = {
+            val duration = if (motion) 185 else 0
+            if (targetState) (slideInVertically(tween(duration, easing = WarmEasing)) { it / 7 } + fadeIn(tween(duration))) togetherWith fadeOut(tween(duration))
+            else fadeIn(tween(duration)) togetherWith (slideOutVertically(tween(duration, easing = WarmEasing)) { it / 7 } + fadeOut(tween(duration)))
+        },
+        label = "player-expand",
+    ) { opened ->
+    Column(Modifier.fillMaxSize().background(Bg)){
+         if(opened) PlayerPage(playback,player,accountRepo,desktopOrigin,hasDesktopGrant,settings.vinylPlayer,settings.dynamicAlbumColors,coverArtwork,accountRepo.currentDesktopGrantToken(),settings::saveVinylPlayer,{fullPlayer=false},{queueOpenedFromPlayer=true;fullPlayer=false;navigateTo(Page.Queue,false)},{player.pause()},{track->coverSearchAlbum=Album(track.albumArtist.ifBlank{track.artist},track.album,track.year,listOf(track))},collections,{selectedAlbum->albumInfoAlbum=selectedAlbum},settings.progressStyle,settings::saveProgressStyle)
         else {
             Header(page,search,query,{query=it},{search=!search;query="";tab=LibraryTab.Tracks;album=null;artist=null},{queueOpenedFromPlayer=false;navigateTo(Page.Queue,false)},{navigateTo(Page.Collections,false)},{granted=ContextCompat.checkSelfPermission(context,permission)==PackageManager.PERMISSION_GRANTED;localRefreshKey++;desktopRefreshKey++})
             if(activeBatchLabel!=null||batchResult!=null){
@@ -469,7 +488,7 @@ class MainActivity:ComponentActivity(){
                             if(Build.VERSION.SDK_INT>=33&&ContextCompat.checkSelfPermission(context,Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
                             player.play(list,index)
                          },player::addToQueue,{selectedAlbum->coverSearchAlbum=selectedAlbum},{selectedAlbum->albumInfoAlbum=selectedAlbum},
-                            { selectedAlbum -> repairAlbum = selectedAlbum },playback.queue.getOrNull(playback.currentIndex)?.uri)
+                            { selectedAlbum -> repairAlbum = selectedAlbum },playback.queue.getOrNull(playback.currentIndex)?.uri, albumGridState)
                     }
                     Page.Queue->QueuePage(playback,player,collections)
                     Page.Collections -> if (showSharedCollection && shared != null) {
@@ -577,6 +596,7 @@ class MainActivity:ComponentActivity(){
                 CobreNavItem("Ajustes",Icons.Default.Settings,page==Page.Settings||page==Page.Account){queueOpenedFromPlayer=false;navigateTo(Page.Settings,false)},
             ))
         }
+    }
     }
     coverSearchAlbum?.let{selected->CoverSearchDialog(selected,coverArtwork,{coverSearchAlbum=null})}
     albumInfoAlbum?.let{selected->AlbumInfoDialog(selected,albumInfoRepository){albumInfoAlbum=null}}

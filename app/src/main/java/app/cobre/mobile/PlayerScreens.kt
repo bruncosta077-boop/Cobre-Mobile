@@ -37,6 +37,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.runtime.key
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -92,14 +96,27 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 
 // Mini player, player completo, vinil, letras e capas.
+@Composable private fun Modifier.swipePlayer(down: Boolean, action: () -> Unit): Modifier {
+    val onComplete by rememberUpdatedState(action)
+    return pointerInput(down) {
+        val threshold = 28.dp.toPx()
+        var offset = 0f
+        detectVerticalDragGestures(
+            onDragStart = { offset = 0f },
+            onDragEnd = { if ((if (down) offset else -offset) > threshold) onComplete() },
+            onVerticalDrag = { change, amount -> change.consume(); offset += amount },
+        )
+    }
+}
+
 @Composable internal fun MiniPlayer(s:NowPlaying,player:PlayerController,onOpen:()->Unit){
     // Barra flutuante como a do Desktop: capa redonda com anel de cobre enquanto toca e play em disco de cobre.
     val accent=MaterialTheme.colorScheme.primary
     val shape=RoundedCornerShape(18.dp)
-    Box(Modifier.fillMaxWidth().padding(start=10.dp,end=10.dp,bottom=8.dp).shadow(10.dp,shape).clip(shape).background(CobreColors.Elevado.copy(alpha=.94f)).border(1.dp,CobreColors.Linha,shape)){
+    Box(Modifier.fillMaxWidth().padding(start=10.dp,end=10.dp,bottom=8.dp).swipePlayer(down = false, action = onOpen).shadow(10.dp,shape).clip(shape).background(CobreColors.Elevado.copy(alpha=.94f)).border(1.dp,CobreColors.Linha,shape)){
         Row(Modifier.fillMaxWidth().height(62.dp).padding(start=8.dp,end=10.dp),verticalAlignment=Alignment.CenterVertically){
             Box(Modifier.size(48.dp).then(if(s.playing)Modifier.border(1.5.dp,accent,CircleShape).padding(3.5.dp) else Modifier.padding(2.dp)),contentAlignment=Alignment.Center){
-                Cover(s.queue.getOrNull(s.currentIndex),Modifier.fillMaxSize().clip(CircleShape).clickable(onClick=onOpen))
+                Cover(s.queue.getOrNull(s.currentIndex),Modifier.fillMaxSize().clip(CircleShape).clickable(onClick=onOpen),thumbnail=true)
             }
             Column(Modifier.weight(1f).heightIn(min=48.dp).clickable(onClickLabel="Abrir player",onClick=onOpen).padding(horizontal=11.dp),verticalArrangement=Arrangement.Center){
                 Text(s.title.ifBlank{"Reproduzindo"},color=CobreColors.Creme,maxLines=1,overflow=TextOverflow.Ellipsis,fontWeight=FontWeight.SemiBold,fontSize=14.sp)
@@ -231,7 +248,7 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
     }.navigationBarsPadding()){
         // Com a letra aberta o player não é composto: o vinil para de animar e o TalkBack não alcança controles escondidos.
         if(!showLyrics)Column(Modifier.fillMaxSize()){
-            Row(Modifier.fillMaxWidth().height(58.dp).padding(horizontal=10.dp),verticalAlignment=Alignment.CenterVertically){
+            Row(Modifier.fillMaxWidth().height(58.dp).swipePlayer(down = true, action = onClose).padding(horizontal=10.dp),verticalAlignment=Alignment.CenterVertically){
                 IconButton(onClick=onClose){Icon(Icons.Default.KeyboardArrowDown,"Minimizar player",tint=CobreColors.Creme)}
                 if (showDesktopButton) Spacer(Modifier.width(48.dp))
                 Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally){
@@ -380,60 +397,69 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
     )
 }
 
-@Composable internal fun Cover(track:Track?,modifier:Modifier=Modifier){
+@Composable internal fun Cover(track:Track?,modifier:Modifier=Modifier,thumbnail:Boolean=false){
     val context=LocalContext.current;val desktop=remember{DesktopLibraryRepository()};val artwork=remember{CoverArtworkRepository(context)};val revision by CoverArtworkEvents.revision.collectAsState();val customFile=remember(track,revision){track?.let(artwork::coverFile)};val coverUri=track?.let(desktop::coverUri)
     val grantToken=CobreIdRepository(context).currentDesktopGrantToken()
-    val bitmap by produceState<Bitmap?>(null,track?.uri,coverUri,grantToken,customFile,revision){
+    val pixels = if (thumbnail) 320 else 720
+    val cacheKey = (customFile?.let { "custom:${it.absolutePath}:$revision" } ?: coverUri?.let { "desktop:$it" } ?: "local:${track?.uri}") + ":$pixels"
+    key(cacheKey) {
+    val cached = remember { CoverBitmapCache.get(cacheKey) }
+    val bitmap by produceState(cached, grantToken) {
         val item=track
-        value=if(item==null)null else withContext(Dispatchers.IO){
-            val key=customFile?.let{"custom:${it.absolutePath}"}?:coverUri?.let{"desktop:$it"}?:"local:${item.uri}"
-            CoverBitmapCache.get(key)?:runCatching{
+        if (value != null || item == null) return@produceState
+        value=withContext(Dispatchers.IO){
+            CoverBitmapCache.gate.withPermit {
+            CoverBitmapCache.get(cacheKey)?:runCatching{
                 val loaded=when{
-                    customFile!=null->decodeSampledBitmap(customFile.absolutePath)
-                    coverUri==null->context.contentResolver.loadThumbnail(item.uri,Size(360,360),null)
+                    customFile!=null->decodeSampledBitmap(customFile.absolutePath,pixels)
+                    coverUri==null->context.contentResolver.loadThumbnail(item.uri,Size(pixels.coerceAtMost(520),pixels.coerceAtMost(520)),null)
                     else->{
                         val connection=URL(coverUri.toString()).openConnection() as HttpURLConnection
                         try{
                             connection.instanceFollowRedirects=false;connection.connectTimeout=4_000;connection.readTimeout=6_000
                             if(coverUri.path?.startsWith("/v1/")==true&&!grantToken.isNullOrBlank())connection.setRequestProperty("Authorization","Bearer $grantToken")
-                            if(connection.responseCode==HttpURLConnection.HTTP_OK)connection.inputStream.use(::decodeSampledBitmap) else null
+                            if(connection.responseCode==HttpURLConnection.HTTP_OK)connection.inputStream.use { decodeSampledBitmap(it, pixels) } else null
                         }finally{connection.disconnect()}
                     }
                 }
-                loaded?.also{CoverBitmapCache.put(key,it)}
+                loaded?.also{CoverBitmapCache.put(cacheKey,it)}
             }.getOrNull()
+            }
         }
     }
-    Box(modifier.background(CardBg),contentAlignment=Alignment.Center){if(bitmap!=null)Image(bitmap!!.asImageBitmap(),track?.album,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)else Icon(Icons.Default.MusicNote,null,tint=MaterialTheme.colorScheme.primary.copy(alpha=.75f),modifier=Modifier.size(36.dp))}
+    val image = remember(bitmap) { bitmap?.asImageBitmap() }
+    Box(modifier.background(CardBg),contentAlignment=Alignment.Center){if(image!=null)Image(image,track?.album,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)else Icon(Icons.Default.MusicNote,null,tint=MaterialTheme.colorScheme.primary.copy(alpha=.75f),modifier=Modifier.size(36.dp))}
+    }
 }
 
 internal object CoverBitmapCache {
+    val gate = Semaphore(3)
     private val cache=object:android.util.LruCache<String,Bitmap>(12*1024){override fun sizeOf(key:String,value:Bitmap)=value.byteCount/1024}
     fun get(key:String)=cache.get(key)
     fun put(key:String,bitmap:Bitmap){cache.put(key,bitmap)}
 }
 
-internal fun decodeSampledBitmap(path:String):Bitmap?{
+internal fun decodeSampledBitmap(path:String,maxPixels:Int=720):Bitmap?{
     val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
     BitmapFactory.decodeFile(path,bounds)
-    bounds.inSampleSize=sampleSize(bounds.outWidth,bounds.outHeight)
+    bounds.inSampleSize=sampleSize(bounds.outWidth,bounds.outHeight,maxPixels)
     bounds.inJustDecodeBounds=false
     return BitmapFactory.decodeFile(path,bounds)
 }
 
-internal fun decodeSampledBitmap(stream:java.io.InputStream):Bitmap?{
+internal fun decodeSampledBitmap(stream:java.io.InputStream,maxPixels:Int=720):Bitmap?{
     val buffered=java.io.BufferedInputStream(stream)
     buffered.mark(16*1024*1024)
     val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
     BitmapFactory.decodeStream(buffered,null,bounds)
     buffered.reset()
-    bounds.inSampleSize=sampleSize(bounds.outWidth,bounds.outHeight)
+    bounds.inSampleSize=sampleSize(bounds.outWidth,bounds.outHeight,maxPixels)
     bounds.inJustDecodeBounds=false
     return BitmapFactory.decodeStream(buffered,null,bounds)
 }
 
-internal fun sampleSize(width:Int,height:Int):Int{
+internal fun sampleSize(width:Int,height:Int,maxPixels:Int=720):Int{
     var sample=1
-    while(width/sample>720||height/sample>720)sample*=2
+    while(width/sample>maxPixels||height/sample>maxPixels)sample*=2
     return sample
 }

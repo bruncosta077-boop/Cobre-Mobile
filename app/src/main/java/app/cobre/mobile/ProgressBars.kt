@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.LongState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -85,15 +86,16 @@ private fun Modifier.seekSemantics(value: Float, end: Float, onSeek: (Long) -> U
  * Posição que anda a cada quadro. O player só avisa a posição a cada ~800 ms; sem isto a barra
  * ficava parada e depois pulava. Recomeça ao trocar de faixa ([key]).
  */
-@Composable private fun rememberSmoothPosition(key: Any?, positionMs: Long, durationMs: Long, playing: Boolean): Long {
-    var shown by remember(key) { mutableLongStateOf(positionMs) }
-    LaunchedEffect(key, positionMs, playing, durationMs) {
-        val start = reanchorPosition(shown, positionMs, playing)
-        shown = extrapolatePosition(start, 0, playing, durationMs)
-        if (!playing) return@LaunchedEffect
+@Composable private fun rememberSmoothPosition(key: Any?, positionMs: Long, durationMs: Long, playing: Boolean): LongState {
+    val shown = remember(key) { mutableLongStateOf(positionMs) }
+    val motion = animationsEnabled()
+    LaunchedEffect(key, positionMs, playing, durationMs, motion) {
+        val start = reanchorPosition(shown.longValue, positionMs, playing && motion)
+        shown.longValue = extrapolatePosition(start, 0, playing && motion, durationMs)
+        if (!playing || !motion || durationMs <= 0) return@LaunchedEffect
         val t0 = withFrameNanos { it }
-        while (isActive) {
-            withFrameNanos { now -> shown = extrapolatePosition(start, (now - t0) / 1_000_000, true, durationMs) }
+        while (isActive && shown.longValue < durationMs) {
+            withFrameNanos { now -> shown.longValue = extrapolatePosition(start, (now - t0) / 1_000_000, true, durationMs) }
         }
     }
     return shown
@@ -115,8 +117,8 @@ private fun Modifier.seekSemantics(value: Float, end: Float, onSeek: (Long) -> U
     val height = if (compact) 26.dp else 34.dp
     val smooth = rememberSmoothPosition(track?.uri, positionMs, durationMs, playing)
     when (style) {
-        ProgressStyle.Line -> LineSeekBar(smooth, durationMs, accent, height, modifier, onScrub, onSeek)
-        ProgressStyle.Audio -> WaveSeekBar(track, smooth, durationMs, accent, if (compact) 48 else 52, height, modifier, onScrub, onSeek)
+        ProgressStyle.Line -> LineSeekBar(positionMs, smooth, durationMs, accent, height, modifier, onScrub, onSeek)
+        ProgressStyle.Audio -> WaveSeekBar(track, positionMs, smooth, durationMs, accent, if (compact) 48 else 52, height, modifier, onScrub, onSeek)
     }
 }
 
@@ -124,8 +126,9 @@ private fun Modifier.seekSemantics(value: Float, end: Float, onSeek: (Long) -> U
  * Linha: trilho fino com o trecho tocado em cobre, sem marcador. Ao arrastar, a linha engrossa
  * e aparece um marcador creme no ponto escolhido.
  */
-@Composable internal fun LineSeekBar(
+@Composable private fun LineSeekBar(
     positionMs: Long,
+    smooth: LongState,
     durationMs: Long,
     accent: Color,
     height: Dp = 34.dp,
@@ -154,7 +157,8 @@ private fun Modifier.seekSemantics(value: Float, end: Float, onSeek: (Long) -> U
         val x0 = inset
         val x1 = (size.width - inset).coerceAtLeast(x0 + 1f)
         val cy = size.height / 2f
-        val fraction = if (end > 0f) (value / end).coerceIn(0f, 1f) else 0f
+        val drawn = preview ?: smooth.longValue.toFloat()
+        val fraction = if (end > 0f) (drawn / end).coerceIn(0f, 1f) else 0f
         val px = x0 + (x1 - x0) * fraction
         val stroke = (4f + 2f * active).dp.toPx()
         drawLine(CobreColors.Trilho, Offset(x0, cy), Offset(x1, cy), stroke, StrokeCap.Round)
@@ -168,9 +172,10 @@ private fun Modifier.seekSemantics(value: Float, end: Float, onSeek: (Long) -> U
  * quando os picos chegam as barras crescem do centro, da esquerda para a direita. Uma agulha marca a posição,
  * e a barra sob a agulha se enche aos poucos, sem pular de barra em barra.
  */
-@Composable internal fun WaveSeekBar(
+@Composable private fun WaveSeekBar(
     track: Track?,
     positionMs: Long,
+    smooth: LongState,
     durationMs: Long,
     accent: Color,
     bars: Int = 52,
@@ -207,7 +212,8 @@ private fun Modifier.seekSemantics(value: Float, end: Float, onSeek: (Long) -> U
         val gap = 2.dp.toPx()
         val usable = size.width - 2 * inset
         val barWidth = ((usable - gap * (bars - 1)) / bars).coerceAtLeast(1f)
-        val progress = if (end > 0f) (value / end).coerceIn(0f, 1f) else 0f
+        val drawn = preview ?: smooth.longValue.toFloat()
+        val progress = if (end > 0f) (drawn / end).coerceIn(0f, 1f) else 0f
         val px = inset + usable * progress
         val played = Brush.verticalGradient(listOf(CobreColors.Brilho, accent), startY = 0f, endY = size.height)
         val radius = CornerRadius(min(barWidth / 2, 2.dp.toPx()))

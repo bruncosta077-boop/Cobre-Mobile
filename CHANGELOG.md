@@ -1,5 +1,11 @@
 # Histórico de versões — Cobre Mobile
 
+## 0.61.0 — Fluidez e navegação
+
+- O player abre e recolhe com uma transição curta. Deslize o mini player para cima ou o cabeçalho do player para baixo.
+- A grade de álbuns preserva a posição, usa miniaturas e limita o carregamento simultâneo.
+- O progresso é desenhado sem recompor o player a cada quadro. As animações respeitam a preferência do Android.
+
 ## 0.60.0 — Conexão e reprodução
 
 - Recupera a reprodução do Desktop após falhas temporárias com novas tentativas na mesma faixa e posição.
