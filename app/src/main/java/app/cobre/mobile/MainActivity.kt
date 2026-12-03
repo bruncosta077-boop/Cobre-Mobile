@@ -252,6 +252,7 @@ class MainActivity:ComponentActivity(){
     }
     var accountSessionReady by remember{mutableStateOf(!accountRepo.hasSavedSession||accountRepo.serverUrl.isBlank())}
     val updateManager=remember{AppUpdateManager(context)}
+    val updateNoticePrefs=remember(context){context.getSharedPreferences("cobre-mobile-update-notices",android.content.Context.MODE_PRIVATE)}
     var updateInfo by remember{mutableStateOf<MobileUpdate?>(null)}
     var updateFile by remember{mutableStateOf<File?>(null)}
     var updateStatus by remember{mutableStateOf(if(BuildConfig.PLAY_DISTRIBUTION)"Atualizações gerenciadas pela Play Store." else "Verificando atualizações automaticamente…")}
@@ -274,13 +275,15 @@ class MainActivity:ComponentActivity(){
     }
     fun checkForMobileUpdate(force:Boolean){
         if(BuildConfig.PLAY_DISTRIBUTION){updateStatus="Atualizações gerenciadas pela Play Store.";return}
+        if(updateBusy)return
+        updateBusy=true
         scope.launch{
-            updateBusy=true
             updateStatus="Verificando atualizações…"
             runCatching{updateManager.checkForUpdate(force)}.onSuccess{latest->
+                if(updateInfo?.version!=latest?.version)updateFile=null
                 updateInfo=latest
                 updateStatus=if(latest==null)"Cobre Mobile está atualizado." else "Versão ${latest.version} disponível."
-                if(latest!=null)showUpdatePrompt=true
+                if(latest!=null&&(force||updateNoticePrefs.getString("shown_version",null)!=latest.version))showUpdatePrompt=true
             }.onFailure{updateStatus=it.message?:"Não foi possível verificar atualizações."}
             updateBusy=false
         }
@@ -526,8 +529,9 @@ class MainActivity:ComponentActivity(){
             album = library.albums(original).maxByOrNull { it.tracks.size }
         }, onClose = { repairAlbum = null })
     }
-    if(showUpdatePrompt&&updateInfo!=null){
+    if(showUpdatePrompt&&updateInfo!=null&&installedReleaseNotes==null){
         val latest=updateInfo!!
+        LaunchedEffect(latest.version){updateNoticePrefs.edit().putString("shown_version",latest.version).apply()}
         AlertDialog(
             onDismissRequest={if(!updateBusy)showUpdatePrompt=false},
             title={Text("Atualização disponível · ${latest.version}")},
@@ -538,7 +542,7 @@ class MainActivity:ComponentActivity(){
                 Text("O Android pedirá confirmação antes de instalar. O Cobre verifica a assinatura e mantém os dados do app.",color=Mu,style=MaterialTheme.typography.bodySmall)
             }},
             confirmButton={TextButton(onClick={if(updateFile==null)downloadOrInstallUpdate()else installUpdate()},enabled=!updateBusy){Text(if(updateFile==null)"Baixar atualização" else "Instalar",color=MaterialTheme.colorScheme.primary)}},
-            dismissButton={TextButton(onClick={showUpdatePrompt=false},enabled=!updateBusy){Text("Mais tarde",color=Mu)}},
+            dismissButton={TextButton(onClick={showUpdatePrompt=false},enabled=!updateBusy){Text("Agora não",color=Mu)}},
         )
     }
     installedReleaseNotes?.let{notes->

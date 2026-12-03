@@ -1,5 +1,10 @@
 # Histórico de versões — Cobre Mobile
 
+## 0.55.1 — aviso de atualização
+
+- O APK direto mostra um aviso automático uma vez por nova versão. A consulta manual em Ajustes abre as notas novamente.
+- As notas da versão instalada aparecem antes de qualquer aviso sobre uma próxima atualização.
+
 ## 0.55.0 — caminho do áudio
 
 - Toque no formato no player ou abra **Caminho do áudio** no menu de três pontos. O visor separa o arquivo, a conversão para FLAC, a entrada do player, os efeitos e o formato aberto no Android.

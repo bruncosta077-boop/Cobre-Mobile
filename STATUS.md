@@ -1,5 +1,10 @@
 # Cobre Mobile — status
 
+## 0.55.1 — aviso de atualização
+
+- O APK direto avisa uma vez por versão e mantém a consulta manual em Ajustes. O aviso aguarda o fechamento das notas da versão recém-instalada.
+- APK de distribuição direta: versionCode 69.
+
 ## 0.55.0 — caminho do áudio
 
 - Toque no formato no player ou abra **Caminho do áudio** no menu de três pontos. O visor separa o arquivo, a conversão para FLAC, a entrada do player, os efeitos e o formato aberto no Android.
