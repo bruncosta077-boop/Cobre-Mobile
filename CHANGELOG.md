@@ -1,5 +1,10 @@
 # Histórico de versões — Cobre Mobile
 
+## 0.57.0 — atualização mais leve da biblioteca
+
+- Atualizar a biblioteca e a coleção reaproveita as faixas e playlists carregadas quando a biblioteca do Desktop 3.30.0 ou superior continua igual.
+- O Mobile evita regravar o catálogo em disco nesse caso. A conexão aceita os catálogos completos dos Desktops anteriores.
+
 ## 0.56.0 — playlists do computador
 
 - Abra **Minha coleção → Playlists do computador** para ver, tocar ou adicionar à fila as listas criadas no Cobre Desktop 3.29.0 ou superior.

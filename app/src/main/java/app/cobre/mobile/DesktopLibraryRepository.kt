@@ -16,10 +16,15 @@ data class DesktopLibrarySnapshot(
     val catalogResponseMs: Long,
     val playlists: List<DesktopPlaylist> = emptyList(),
     val playlistsLimited: Boolean = false,
+    val revalidated: Boolean = false,
 )
 class DesktopLibraryException(message: String, val statusCode: Int) : IllegalStateException(message)
 
 class DesktopLibraryRepository {
+    private data class CatalogKey(val origin: String, val hostId: String, val grantId: String)
+    private data class CachedCatalog(val key: CatalogKey, val etag: String, val snapshot: DesktopLibrarySnapshot)
+    @Volatile private var recentCatalog: CachedCatalog? = null
+
     fun cacheOrigin(address:String):String=runCatching{parseOrigin(address)}.getOrElse{throw IllegalArgumentException("O endereço salvo do Desktop não é válido.")}
 
     /** Returns the Desktop catalog ID only when this track belongs to the configured paired host. */
@@ -41,29 +46,42 @@ class DesktopLibraryRepository {
         return true
     }
 
-    suspend fun load(address: String, grantToken: String? = null, hostId: String? = null): DesktopLibrarySnapshot = withContext(Dispatchers.IO) {
-        if (!grantToken.isNullOrBlank()) return@withContext loadAuthorized(address, grantToken, hostId)
+    suspend fun load(address: String, grantToken: String? = null, hostId: String? = null, grantId: String? = null): DesktopLibrarySnapshot = withContext(Dispatchers.IO) {
+        if (!grantToken.isNullOrBlank()) return@withContext loadAuthorized(address, grantToken, hostId, grantId)
         loadLegacy(address)
     }
 
-    suspend fun loadAuthorized(origin: String, grantToken: String, hostId: String? = null): DesktopLibrarySnapshot = withContext(Dispatchers.IO) {
+    suspend fun loadAuthorized(origin: String, grantToken: String, hostId: String? = null, grantId: String? = null): DesktopLibrarySnapshot = withContext(Dispatchers.IO) {
         val base = parseOrigin(origin)
+        val key = if (hostId != null && grantId != null) CatalogKey(base, hostId, grantId) else null
+        val cached = recentCatalog?.takeIf { it.key == key }
         val startedAt = SystemClock.elapsedRealtime()
         val endpoint = Uri.parse(base).buildUpon().appendPath("v1").appendPath("library").apply {
             if (hostId != null) appendQueryParameter("include", "playlists")
         }.build()
         val connection = (URL(endpoint.toString()).openConnection() as HttpURLConnection).apply {
             instanceFollowRedirects = false
+            useCaches = false
             connectTimeout = 6_000
             readTimeout = 15_000
             requestMethod = "GET"
             setRequestProperty("Accept", "application/json")
             setRequestProperty("Cache-Control", "no-store")
             setRequestProperty("Authorization", "Bearer $grantToken")
+            if (cached != null) setRequestProperty("If-None-Match", cached.etag)
         }
-        val payload = try {
+        val (payload, etag) = try {
             val status = connection.responseCode
+            if (status == HttpURLConnection.HTTP_NOT_MODIFIED && cached != null) {
+                return@withContext cached.snapshot.copy(
+                    catalogResponseMs = (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0),
+                    revalidated = true,
+                )
+            }
             if (status != HttpURLConnection.HTTP_OK) {
+                if (cached != null && (status == HttpURLConnection.HTTP_UNAUTHORIZED || status == HttpURLConnection.HTTP_FORBIDDEN)) {
+                    if (recentCatalog === cached) recentCatalog = null
+                }
                 val detail = connection.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
                 throw DesktopLibraryException(when(status) {
                     HttpURLConnection.HTTP_UNAUTHORIZED -> if (detail.contains("invalid_host_grant") || detail.contains("host_grant_revoked")) "A autorização do computador expirou ou foi removida. Reconecte pelo QR e aprove o novo pedido no Desktop." else "A permissão do computador expirou. Reconecte pelo QR e aprove o novo pedido no Desktop."
@@ -76,7 +94,7 @@ class DesktopLibraryRepository {
                     else -> "Desktop respondeu HTTP $status ${detail.take(100)}".trim()
                 }, status)
             }
-            JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+            JSONObject(connection.inputStream.bufferedReader().use { it.readText() }) to connection.getHeaderField("ETag")
         } finally { connection.disconnect() }
         val tracks = payload.optJSONArray("tracks")
                 ?: throw IllegalStateException("O Desktop retornou um catálogo inválido.")
@@ -100,9 +118,15 @@ class DesktopLibraryRepository {
                 }
             }
         val playlists = if (hostId == null) emptyList() else readPlaylists(payload, items)
-        DesktopLibrarySnapshot(items, (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0),
+        val snapshot = DesktopLibrarySnapshot(items, (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0),
             playlists, payload.optBoolean("playlistsLimited"))
+        if (key != null) {
+            recentCatalog = etag?.takeIf { catalogTag.matches(it) }?.let { CachedCatalog(key, it, snapshot) }
+        }
+        snapshot
     }
+
+    private val catalogTag = Regex("\"[0-9a-f]{64}\"")
 
     private fun readPlaylists(payload: JSONObject, tracks: List<Track>): List<DesktopPlaylist> {
         val rows = payload.optJSONArray("playlists") ?: return emptyList()

@@ -332,13 +332,15 @@ class MainActivity:ComponentActivity(){
     }
     LaunchedEffect(settings.desktopUrl,desktopRefreshKey,desktopAuthorizationRevision,accountSessionReady,account.email,account.signedIn){
         if(!accountSessionReady)return@LaunchedEffect
-        desktopPlaylists = emptyList()
-        desktopPlaylistsLimited = false
         val address=settings.desktopUrl
-        if(address.isNullOrBlank()){desktopTracks=emptyList();desktopCatalogResponseMs=null;desktopStatus=""}
+        if(address.isNullOrBlank()){
+            desktopPlaylists=emptyList();desktopPlaylistsLimited=false
+            desktopTracks=emptyList();desktopCatalogResponseMs=null;desktopStatus=""
+        }
         else{
             val grantToken=accountRepo.currentDesktopGrantToken()
             if(settings.secureDesktopAccessRequired&&grantToken.isNullOrBlank()){
+                desktopPlaylists=emptyList();desktopPlaylistsLimited=false
                 desktopTracks=emptyList();desktopCatalogResponseMs=null;desktopStatus="Peça acesso Cobre ID ao Desktop para reconectar esta biblioteca."
             }else{
                 val origin=runCatching{desktopLibrary.cacheOrigin(address)}.getOrNull()
@@ -348,19 +350,21 @@ class MainActivity:ComponentActivity(){
                 try{
                     val validToken=if(accountRepo.desktopGrantId()!=null)accountRepo.ensureDesktopGrantToken()else grantToken
                     val hostId = accountRepo.desktopHostId().takeIf { validToken != null && account.signedIn }
-                    val remote=try{desktopLibrary.load(address,validToken,hostId)}catch(error:DesktopLibraryException){
+                    val remote=try{desktopLibrary.load(address,validToken,hostId,grantId)}catch(error:DesktopLibraryException){
                         if(error.statusCode!=401||accountRepo.desktopGrantId()==null)throw error
                         val renewed=accountRepo.refreshDesktopGrant()
-                        desktopLibrary.loadAuthorized(address,renewed.token,hostId)
+                        desktopLibrary.loadAuthorized(address,renewed.token,hostId,grantId)
                     }
                     val route=if(DesktopEndpoint.isTailscaleOrigin(address))"via VPN" else "na rede local"
                     desktopTracks=remote.tracks;desktopCatalogResponseMs=remote.catalogResponseMs;desktopStatus="Computador conectado $route · ${remote.tracks.size} faixas · catálogo respondeu em ${remote.catalogResponseMs} ms"
                     desktopPlaylists = remote.playlists
                     desktopPlaylistsLimited = remote.playlistsLimited
-                    if(cacheKey!=null&&origin!=null)runCatching{desktopCatalogCache.replace(cacheKey,origin,remote.tracks)}
+                    if(cacheKey!=null&&origin!=null&&!remote.revalidated)runCatching{desktopCatalogCache.replace(cacheKey,origin,remote.tracks)}
                 }catch(cancelled:CancellationException){
                     throw cancelled
                 }catch(error:Exception){
+                    desktopPlaylists = emptyList()
+                    desktopPlaylistsLimited = false
                     desktopCatalogResponseMs=null
                     val authorizationRejected=(error is DesktopLibraryException&&(error.statusCode==401||error.statusCode==403))||(error is CobreIdException&&(error.statusCode==401||error.statusCode==403))
                     if(authorizationRejected){cacheKey?.let{runCatching{desktopCatalogCache.clear(it)}};desktopTracks=emptyList();desktopStatus=error.message?:"A autorização do computador foi recusada. Reconecte pelo QR."}

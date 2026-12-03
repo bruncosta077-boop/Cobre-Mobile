@@ -1,5 +1,10 @@
 # Cobre Mobile — status
 
+## 0.57.0 — atualização mais leve da biblioteca
+
+- Com o Desktop 3.30.0, uma atualização sem mudanças reaproveita as faixas e playlists da conexão atual sem baixar nem gravar novamente o catálogo.
+- Versões anteriores do Desktop continuam usando o fluxo de catálogo completo.
+
 ## 0.56.0 — playlists do computador
 
 - A seção **Minha coleção** exibe as playlists do Desktop conectado, com reprodução, fila e download de faixas. As listas locais continuam disponíveis na mesma tela.
