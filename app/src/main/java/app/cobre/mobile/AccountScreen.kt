@@ -64,6 +64,7 @@ fun AccountPage(
     var showServerEditor by remember { mutableStateOf(repository.serverUrl.isBlank()) }
     var tvCode by remember { mutableStateOf("") }
     var showDevices by remember { mutableStateOf(false) }
+    var showConnect by remember { mutableStateOf(false) }
     var showTv by remember { mutableStateOf(false) }
     var desktopNowPlaying by remember(desktopOrigin) { mutableStateOf("") }
     var desktopVolume by remember(desktopOrigin) { mutableFloatStateOf(50f) }
@@ -375,6 +376,16 @@ fun AccountPage(
 
             Card(colors = CardDefaults.cardColors(containerColor = AccountCard), shape = RoundedCornerShape(18.dp)) {
                 Column {
+                    TextButton(onClick = { showConnect = !showConnect }, modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+                        Icon(Icons.Default.Devices, contentDescription = null)
+                        Text("  Cobre Connect", modifier = Modifier.weight(1f))
+                        Icon(Icons.Default.ExpandMore, contentDescription = null)
+                    }
+                    if (showConnect) Column(Modifier.padding(horizontal = 17.dp)) {
+                        ConnectHandoffPanel(repository::connectDevices, repository::sendHandoff) { label, enabled, action ->
+                            TextButton(enabled = enabled, onClick = action) { Text(label) }
+                        }
+                    }
                     TextButton(onClick = { showDevices = !showDevices }, modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
                         Icon(Icons.Default.Devices, null, tint = MaterialTheme.colorScheme.primary)
                         Text("  Aparelhos da conta (${state.devices.size})", color = AccountText, modifier = Modifier.weight(1f))

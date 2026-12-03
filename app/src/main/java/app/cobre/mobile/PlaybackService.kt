@@ -296,6 +296,21 @@ class PlaybackService : MediaSessionService() {
                 player = { player },
                 account = { if (account.hasSavedSession) account.serverUrl to account.savedEmail else null },
                 exchange = account::exchangeConnectPlayback,
+                library = {
+                    val host = account.desktopHostId()
+                    val grant = account.desktopGrantId()
+                    val origin = access.getString("desktop_library_url", "").orEmpty()
+                    if (host == null || grant == null || origin.isBlank()) null else HandoffLibrary(host, grant, origin)
+                },
+                resolveQueue = resolve@{ library, queue ->
+                    val token = account.ensureDesktopGrantToken()
+                    updateGrantHeader(cobreHttpFactory)
+                    val entries = desktop.loadAuthorized(library.origin, token).tracks.associateBy { it.uri.desktopStreamId() }
+                    queue.trackIds.map { id ->
+                        val track = entries[id]?.copy(desktopHostId = library.id) ?: return@resolve emptyList()
+                        mobileMediaItem(track, desktop.coverUri(track))
+                    }
+                },
             )
         }
         serviceScope.launch { runCatching { collections.load() } }

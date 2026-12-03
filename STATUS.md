@@ -1,5 +1,11 @@
 # Cobre Mobile — status
 
+## 0.53.0 — troca de aparelho pelo Cobre Connect
+
+- Em Conexões → Cobre Connect, envie ou traga a fila entre aparelhos conectados à mesma biblioteca do Desktop, incluindo a faixa e a posição.
+- O destino prepara a faixa antes de pedir a pausa no aparelho anterior. O Connect refaz a ligação após oscilações temporárias.
+- A transferência exige o Cobre Server 1.8.0 e clientes compatíveis.
+
 ## 0.52.0 — biblioteca por edição e disco
 
 - Coletâneas respeitam o artista do álbum, e discos múltiplos aparecem na ordem das faixas. Edições em pastas diferentes continuam separadas.

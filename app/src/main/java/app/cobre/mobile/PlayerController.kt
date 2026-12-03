@@ -40,7 +40,8 @@ class PlayerController(context: Context) {
     private var lastSavedPositionMs = -SAVE_POSITION_INTERVAL_MS
     private var lastSavedQueueFingerprint = ""
     private val listener = object : Player.Listener {
-        override fun onEvents(player: Player, events: Player.Events) = sync(player)
+        override fun onEvents(player: Player, events: Player.Events) =
+            sync(player, checkTimeline = events.contains(Player.EVENT_TIMELINE_CHANGED))
     }
 
     init {
@@ -65,14 +66,7 @@ class PlayerController(context: Context) {
     private fun artworkUri(track: Track): Uri? =
         runCatching { coverArtwork.coverFile(track)?.let(Uri::fromFile) ?: desktopCovers.coverUri(track) }.getOrNull()
 
-    private fun mediaItem(track: Track) = MediaItem.Builder().setMediaId(track.id.toString()).setUri(track.uri)
-        .setMediaMetadata(MediaMetadata.Builder().setTitle(track.title).setArtist(track.artist).setAlbumTitle(track.album)
-            .setAlbumArtist(track.albumArtist).setArtworkUri(artworkUri(track))
-            .apply {
-                if (track.trackNumber > 0) setTrackNumber(track.trackNumber)
-                if (track.discNumber > 0) setDiscNumber(track.discNumber)
-                if (track.year > 0) setRecordingYear(track.year)
-            }.build()).build()
+    private fun mediaItem(track: Track) = mobileMediaItem(track, artworkUri(track))
 
     private fun applyQueue(tracks: List<Track>, index: Int) {
         if (tracks.isEmpty()) return
@@ -85,13 +79,22 @@ class PlayerController(context: Context) {
         sync(player, forceSave = true)
     }
 
-    private fun sync(player: Player, forceSave: Boolean = false) {
-        if (queue.size != player.mediaItemCount) {
+    private fun sync(player: Player, forceSave: Boolean = false, checkTimeline: Boolean = false) {
+        if (queue.size != player.mediaItemCount || checkTimeline && queue.indices.any { index ->
+                player.getMediaItemAt(index).mediaId != queue[index].id.toString() ||
+                    player.getMediaItemAt(index).localConfiguration?.uri?.let { it != queue[index].uri } == true
+            }) {
             queue = (0 until player.mediaItemCount).map { i ->
                 val item = player.getMediaItemAt(i); val m = item.mediaMetadata; val uri = item.localConfiguration?.uri ?: Uri.EMPTY
                 Track(item.mediaId.toLongOrNull() ?: uri.toString().hashCode().toLong(), uri,
                     m.title?.toString() ?: "Faixa", m.artist?.toString() ?: "Artista desconhecido",
-                    m.artist?.toString() ?: "Artista desconhecido", m.albumTitle?.toString() ?: "Sem álbum", 0, 0, 0, 0)
+                    m.albumArtist?.toString() ?: m.artist?.toString() ?: "Artista desconhecido",
+                    m.albumTitle?.toString() ?: "Sem álbum", m.trackNumber ?: 0, m.discNumber ?: 0,
+                    m.extras?.getLong("app.cobre.track.duration") ?: 0, m.recordingYear ?: 0,
+                    sourceUri = m.extras?.getString("app.cobre.track.origin")?.let(Uri::parse),
+                    desktopHostId = m.extras?.getString(HANDOFF_HOST),
+                    albumEditionId = m.extras?.getString("app.cobre.track.edition"),
+                    folderKey = m.extras?.getString("app.cobre.track.folder"))
             }
         }
         val index = player.currentMediaItemIndex.takeIf { it >= 0 } ?: 0
@@ -323,3 +326,23 @@ class PlayerController(context: Context) {
         const val SAVE_POSITION_INTERVAL_MS = 10_000L
     }
 }
+
+internal fun mobileMediaItem(track: Track, artwork: Uri?) = MediaItem.Builder().setMediaId(track.id.toString()).setUri(track.uri)
+        .setMediaMetadata(MediaMetadata.Builder().setTitle(track.title).setArtist(track.artist).setAlbumTitle(track.album)
+            .setAlbumArtist(track.albumArtist).setArtworkUri(artwork)
+            .setExtras(android.os.Bundle().apply {
+                val sourceId = (track.sourceUri ?: track.uri).desktopStreamId()
+                if (track.desktopHostId != null && sourceId != null) {
+                    putString(HANDOFF_HOST, track.desktopHostId)
+                    putInt(HANDOFF_SOURCE_ID, sourceId)
+                }
+                putLong("app.cobre.track.duration", track.durationMs)
+                putString("app.cobre.track.edition", track.albumEditionId)
+                putString("app.cobre.track.folder", track.folderKey)
+                putString("app.cobre.track.origin", track.sourceUri?.trackAddress())
+            })
+            .apply {
+                if (track.trackNumber > 0) setTrackNumber(track.trackNumber)
+                if (track.discNumber > 0) setDiscNumber(track.discNumber)
+                if (track.year > 0) setRecordingYear(track.year)
+            }.build()).build()

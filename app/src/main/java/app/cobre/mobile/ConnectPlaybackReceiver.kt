@@ -2,6 +2,7 @@ package app.cobre.mobile
 
 import android.os.SystemClock
 import androidx.media3.common.Player
+import androidx.media3.common.MediaItem
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import org.json.JSONObject
@@ -13,26 +14,36 @@ internal suspend fun receiveConnectPlayback(
     player: () -> Player,
     account: () -> Pair<String, String>?,
     exchange: suspend (JSONObject) -> JSONObject,
+    library: () -> HandoffLibrary?,
+    resolveQueue: suspend (HandoffLibrary, ConnectQueue) -> List<MediaItem>,
 ) {
     var lastAccount: Pair<String, String>? = null
     var acknowledgement: Pair<String, String>? = null
-    var reportedTrack = false
+    var handoffAck: JSONObject? = null
+    var lastHandoffAction: String? = null
+    var retryMs = 1_500L
     var lastCommandId: String? = null
     while (coroutineContext.isActive) {
-        val identity = account()
+        val identity = runCatching(account).getOrNull()
         if (identity != lastAccount) {
             lastAccount = identity
             acknowledgement = null
-            reportedTrack = false
+            handoffAck = null
+            lastHandoffAction = null
             lastCommandId = null
         }
         val current = player()
-        val hasTrack = current.currentMediaItem != null
-        if (identity == null || (!hasTrack && !reportedTrack && acknowledgement == null)) {
+        val approved = library()
+        if (identity == null) {
             delay(1_500)
             continue
         }
         val body = current.connectSnapshot()
+            .put("handoffVersion", 1)
+            .put("libraryId", approved?.id).put("grantId", approved?.grantId)
+            .put("canSendQueue", approved != null && current.mediaItemCount in 1..1000 &&
+                current.connectTrackId(current.currentMediaItemIndex, approved.id) != null)
+            .put("handoffAck", handoffAck)
         acknowledgement?.let { (id, result) -> body.put("completedId", id).put("result", result) }
         val requestStarted = SystemClock.elapsedRealtime()
         val response = try {
@@ -40,11 +51,13 @@ internal suspend fun receiveConnectPlayback(
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
-            delay(12_000)
+            delay(retryMs)
+            retryMs = (retryMs * 2).coerceAtMost(8_000)
             continue
         }
+        retryMs = 1_500
         acknowledgement = null
-        reportedTrack = hasTrack
+        handoffAck = null
         val command = response.optJSONObject("command")
         val id = command?.optString("id").orEmpty()
         if (command != null && id.isNotBlank() && id != lastCommandId && account() == identity) {
@@ -52,9 +65,37 @@ internal suspend fun receiveConnectPlayback(
             val withinDeadline = SystemClock.elapsedRealtime() - requestStarted < command.optLong("remainingMs")
             val applied = withinDeadline && player().applyConnectAction(command.optString("action"))
             acknowledgement = id to if (applied) "applied" else "unavailable"
-        } else {
-            delay(1_800)
         }
+        val order = response.optJSONObject("handoff")
+        val action = order?.optString("phase")
+        val key = order?.optString("id")?.let { "$it:$action" }
+        if (order != null && approved != null && key != lastHandoffAction && account() == identity && library() == approved) {
+            lastHandoffAction = key
+            val active = player()
+            val withinDeadline = requestStarted + order.optLong("remainingMs") - 1_500
+            handoffAck = JSONObject().put("id", order.optString("id")).put("phase", action)
+            if (action == "offer") {
+                handoffAck.put("queue", active.connectQueue(approved.id)?.json())
+            } else {
+                val queue = ConnectQueue.parse(order.optJSONObject("queue"), approved.id)
+                val applied = if (queue == null || SystemClock.elapsedRealtime() >= withinDeadline) false else try {
+                    when (action) {
+                        "load" -> applyIncomingQueue(queue, player, { account() == identity && library() == approved },
+                            minOf(withinDeadline, SystemClock.elapsedRealtime() + 30_000)) { resolveQueue(approved, it) }
+                        "pause" -> {
+                            val actual = active.connectQueue(approved.id)
+                            if (actual == null || actual.trackIds != queue.trackIds || actual.index != queue.index) false
+                            else { active.pause(); true }
+                        }
+                        else -> false
+                    }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) { false }
+                handoffAck.put("result", if (applied) "applied" else "unavailable")
+            }
+        }
+        if (acknowledgement == null && handoffAck == null) delay(if (current.mediaItemCount > 0) 1_500 else 2_500)
     }
 }
 

@@ -183,6 +183,14 @@ class CobreIdRepository(context: Context) {
         requestBlocking("/v1/connect/receiver", "POST", body)
     }
 
+    internal suspend fun connectDevices(): List<ConnectDevice> = withContext(Dispatchers.IO) {
+        parseConnectDevices(requestBlocking("/v1/devices", "GET", null))
+    }
+
+    internal suspend fun sendHandoff(from: String, to: String): String = withContext(Dispatchers.IO) {
+        requestBlocking("/v1/connect/handoff", "POST", JSONObject().put("from", from).put("to", to)).getString("id")
+    }
+
     suspend fun readDesktopNowPlaying(origin: String): JSONObject = withContext(Dispatchers.IO) {
         if (desktopGrantId() == null) throw CobreIdException("Autorize primeiro este celular na aba Cobre ID.")
         desktopHttpWithGrantRefresh(origin, "/v1/now-playing", "GET", null)
