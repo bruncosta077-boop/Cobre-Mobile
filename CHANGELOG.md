@@ -1,5 +1,11 @@
 # Histórico de versões — Cobre Mobile
 
+## 0.62.0 — Visuais dos álbuns
+
+- Em **Ajustes → Aparência → Visual dos álbuns**, escolha grade quadrada, redonda ou carrossel de discos.
+- Arraste as capas no carrossel, toque para abrir o álbum e volte para a mesma seleção. Mantenha pressionado para acessar as ações do álbum.
+- O carrossel usa miniaturas e respeita a redução de movimento. O visual escolhido faz parte do backup.
+
 ## 0.61.0 — Fluidez e navegação
 
 - O player abre e recolhe com uma transição curta. Deslize o mini player para cima ou o cabeçalho do player para baixo.

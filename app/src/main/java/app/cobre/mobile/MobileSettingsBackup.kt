@@ -18,7 +18,7 @@ object MobileSettingsBackup{
         val audio=context.getSharedPreferences(PlaybackService.AUDIO_PREFS,Context.MODE_PRIVATE)
         val bands=JSONObject().apply{repeat(5){put("eqBand$it",audio.getInt("eq_band_$it",0))}}
         return JSONObject().put("format",FORMAT).put("schemaVersion",SCHEMA).put("createdAt",System.currentTimeMillis())
-            .put("appearance",JSONObject().put("accentPrimary",settings.accentPrimary).put("accentSecondary",settings.accentSecondary).put("vinylPlayer",settings.vinylPlayer).put("dynamicAlbumColors",settings.dynamicAlbumColors).put("progressStyle",settings.progressStyle.key))
+            .put("appearance",JSONObject().put("accentPrimary",settings.accentPrimary).put("accentSecondary",settings.accentSecondary).put("vinylPlayer",settings.vinylPlayer).put("dynamicAlbumColors",settings.dynamicAlbumColors).put("progressStyle",settings.progressStyle.key).put("albumLayout",settings.albumLayout.key))
             .put("audio",JSONObject().put("equalizerEnabled",audio.getBoolean("eq_enabled",false)).put("equalizerBands",bands)
                 .put("replayGainEnabled",audio.getBoolean("replaygain_enabled",false)).put("bassEnabled",audio.getBoolean("bass_enabled",false))
                 .put("bassStrength",audio.getInt("bass_strength",25)).put("spatialAudioEnabled",audio.getBoolean("virtualizer_enabled",false))
@@ -67,6 +67,7 @@ object MobileSettingsBackup{
         settings.saveVinylPlayer(vinyl)
         settings.saveDynamicAlbumColors(dynamic)
         settings.saveProgressStyle(progressStyle)
+        if (appearance.has("albumLayout")) settings.saveAlbumLayout(MobileAlbumLayout.fromKey(appearance.optString("albumLayout")))
         var sessionReset=false
         if(connection!=null){
             sessionReset=account.restoreNonSecretSettings(normalizedServer,accountEmail)

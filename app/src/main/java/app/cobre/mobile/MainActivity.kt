@@ -453,6 +453,7 @@ class MainActivity:ComponentActivity(){
         downloadTracksBatch(pending, "playlists offline")
     }
     val albumGridState = rememberLazyGridState()
+    var selectedRecord by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     val motion = animationsEnabled()
     AnimatedContent(
         targetState = fullPlayer && playback.hasItem,
@@ -488,7 +489,8 @@ class MainActivity:ComponentActivity(){
                             if(Build.VERSION.SDK_INT>=33&&ContextCompat.checkSelfPermission(context,Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
                             player.play(list,index)
                          },player::addToQueue,{selectedAlbum->coverSearchAlbum=selectedAlbum},{selectedAlbum->albumInfoAlbum=selectedAlbum},
-                            { selectedAlbum -> repairAlbum = selectedAlbum },playback.queue.getOrNull(playback.currentIndex)?.uri, albumGridState)
+                            { selectedAlbum -> repairAlbum = selectedAlbum },playback.queue.getOrNull(playback.currentIndex)?.uri, albumGridState,
+                            settings.albumLayout, selectedRecord, { selectedRecord = it })
                     }
                     Page.Queue->QueuePage(playback,player,collections)
                     Page.Collections -> if (showSharedCollection && shared != null) {

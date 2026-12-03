@@ -99,9 +99,10 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
     }
 }
 
-@Composable internal fun LibraryPage(tracks:List<Track>,library:LocalLibrary,collections:LibraryCollections,offlineTracks:List<Track>,downloadMessage:String,downloadProgress:Int,activeDownload:String?,onDownload:(Track)->Unit,onDownloadBatch:(List<Track>,String)->Unit,tab:LibraryTab,query:String,album:Album?,artist:Artist?,source:LibrarySource,sourceCounts:Map<LibrarySource,Int>,desktopStatus:String,onOpenConnections:()->Unit,onSource:(LibrarySource)->Unit,onTab:(LibraryTab)->Unit,onAlbum:(Album)->Unit,onArtist:(Artist)->Unit,onBack:()->Unit,onPlay:(List<Track>,Int)->Unit,onQueue:(Track)->Unit,onSearchCovers:(Album)->Unit,onAlbumInfo:(Album)->Unit,onRepair:(Album)->Unit,currentUri:Uri?=null,albumGridState:LazyGridState=rememberLazyGridState()){
+@Composable internal fun LibraryPage(tracks:List<Track>,library:LocalLibrary,collections:LibraryCollections,offlineTracks:List<Track>,downloadMessage:String,downloadProgress:Int,activeDownload:String?,onDownload:(Track)->Unit,onDownloadBatch:(List<Track>,String)->Unit,tab:LibraryTab,query:String,album:Album?,artist:Artist?,source:LibrarySource,sourceCounts:Map<LibrarySource,Int>,desktopStatus:String,onOpenConnections:()->Unit,onSource:(LibrarySource)->Unit,onTab:(LibraryTab)->Unit,onAlbum:(Album)->Unit,onArtist:(Artist)->Unit,onBack:()->Unit,onPlay:(List<Track>,Int)->Unit,onQueue:(Track)->Unit,onSearchCovers:(Album)->Unit,onAlbumInfo:(Album)->Unit,onRepair:(Album)->Unit,currentUri:Uri?=null,albumGridState:LazyGridState=rememberLazyGridState(),albumLayout:MobileAlbumLayout=MobileAlbumLayout.Square,
+    selectedRecord:String?=null,onRecordSelected:(String)->Unit={}){
     if(album!=null){AlbumPage(album,collections,onBack,onPlay,onQueue,onDownloadBatch,{onSearchCovers(album)},{onAlbumInfo(album)},{onRepair(album)});return}
-    if(artist!=null){Column{Row(Modifier.fillMaxWidth().padding(16.dp),verticalAlignment=Alignment.CenterVertically){IconButton(onClick=onBack){Icon(Icons.Default.ArrowBack,"Voltar",tint=MaterialTheme.colorScheme.primary)};Column{Text(artist.name,color=Tx,style=MaterialTheme.typography.titleLarge);Text("${artist.albums.size} álbuns · ${artist.tracks.size} faixas",color=Mu,style=MaterialTheme.typography.labelSmall)}};AlbumGrid(artist.albums,onAlbum,{onPlay(it,0)},{albumTracks->albumTracks.forEach(onQueue)},currentUri,onRepair)};return}
+    if(artist!=null){Column{Row(Modifier.fillMaxWidth().padding(16.dp),verticalAlignment=Alignment.CenterVertically){IconButton(onClick=onBack){Icon(Icons.Default.ArrowBack,"Voltar",tint=MaterialTheme.colorScheme.primary)};Column{Text(artist.name,color=Tx,style=MaterialTheme.typography.titleLarge);Text("${artist.albums.size} álbuns · ${artist.tracks.size} faixas",color=Mu,style=MaterialTheme.typography.labelSmall)}};AlbumGrid(artist.albums,onAlbum,{onPlay(it,0)},{albumTracks->albumTracks.forEach(onQueue)},currentUri,onRepair,layout=albumLayout.takeUnless{it==MobileAlbumLayout.Records}?:MobileAlbumLayout.Square)};return}
     val q=query.trim().lowercase()
     val trackSnapshotIdentity=IdentityKey(tracks)
     val filtered by produceState(tracks, trackSnapshotIdentity, q) {
@@ -151,7 +152,18 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
         }
         CobreTabs(listOf("Álbuns","Artistas","Faixas"),tab.ordinal,"${filtered.size} faixas",Modifier.padding(top=4.dp)){onTab(LibraryTab.entries[it])}
         when{filtered.isEmpty()->EmptyState(Icons.Default.LibraryMusic,if(source==LibrarySource.Downloaded)"Nenhuma faixa baixada" else if(q.isBlank())"Sua biblioteca está vazia" else "Nada encontrado",if(source==LibrarySource.Downloaded)"Na aba Computador, abra Faixas e toque no ícone de download para ouvir sem conexão." else if(q.isBlank()&&desktopStatus.isNotBlank()&&!desktopStatus.startsWith("Computador conectado"))desktopStatus else if(q.isBlank())"Conecte o computador para acessar sua coleção, ou escolha uma pasta local nas configurações." else "Tente outro nome de faixa, álbum ou artista.",actionLabel=if(source==LibrarySource.Downloaded)"" else "Conectar computador",action=if(source==LibrarySource.Downloaded)null else onOpenConnections)
-            tab==LibraryTab.Albums->if(libraryViews==null)Loading("Organizando álbuns…")else AlbumGrid(libraryViews!!.albums,onAlbum,{onPlay(it,0)},{albumTracks->albumTracks.forEach(onQueue)},currentUri,onRepair,albumGridState)
+            tab == LibraryTab.Albums -> {
+                val available = libraryViews?.albums
+                when {
+                    available == null -> Loading("Organizando álbuns…")
+                    albumLayout == MobileAlbumLayout.Records -> MobileRecordCarousel(
+                        available, selectedRecord, onRecordSelected, onAlbum,
+                        { onPlay(it, 0) }, { it.forEach(onQueue) }, onRepair,
+                    )
+                    else -> AlbumGrid(available, onAlbum, { onPlay(it, 0) }, { it.forEach(onQueue) },
+                        currentUri, onRepair, albumGridState, albumLayout)
+                }
+            }
             tab==LibraryTab.Artists->if(libraryViews==null)Loading("Organizando artistas…")else ArtistList(libraryViews!!.artists,onArtist)
             else->TrackList(filtered,{i->onPlay(filtered,i)},onQueue,collections,offlineTracks,activeDownload,onDownload,currentUri)}
     }
@@ -160,27 +172,23 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 internal data class LibraryViews(val albums:List<Album>,val artists:List<Artist>)
 
 @OptIn(ExperimentalFoundationApi::class)
-@Composable internal fun AlbumGrid(albums:List<Album>,onClick:(Album)->Unit,onPlayAlbum:(List<Track>)->Unit={},onQueueAlbum:(List<Track>)->Unit={},playingUri:Uri?=null,onRepair:(Album)->Unit,state:LazyGridState=rememberLazyGridState()){
+@Composable internal fun AlbumGrid(albums:List<Album>,onClick:(Album)->Unit,onPlayAlbum:(List<Track>)->Unit={},onQueueAlbum:(List<Track>)->Unit={},playingUri:Uri?=null,onRepair:(Album)->Unit,state:LazyGridState=rememberLazyGridState(),layout:MobileAlbumLayout=MobileAlbumLayout.Square){
     val accent=MaterialTheme.colorScheme.primary
+    val shape = if (layout == MobileAlbumLayout.Round) CircleShape else RoundedCornerShape(14.dp)
     LazyVerticalGrid(GridCells.Fixed(2),state=state,contentPadding=PaddingValues(start=18.dp,end=18.dp,top=16.dp,bottom=24.dp),horizontalArrangement=Arrangement.spacedBy(16.dp),verticalArrangement=Arrangement.spacedBy(22.dp)){
         items(albums,key=Album::key){a->
             var menu by remember{mutableStateOf(false)}
             val playing=playingUri!=null&&a.tracks.any{it.uri==playingUri}
             Box {
                 Column(Modifier.clip(RoundedCornerShape(16.dp)).combinedClickable(onClick={onClick(a)},onLongClickLabel="Opções do álbum",onLongClick={menu=true}),horizontalAlignment=Alignment.CenterHorizontally) {
-                    // Capa quadrada com a moldura de cobre do Desktop no álbum que está tocando.
-                    Box(Modifier.fillMaxWidth().aspectRatio(1f).then(if(playing)Modifier.border(1.5.dp,accent,RoundedCornerShape(17.dp)).padding(3.dp) else Modifier)){
-                        Cover(a.tracks.first(),Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)).border(1.dp,CobreColors.Linha,RoundedCornerShape(14.dp)), thumbnail = true)
+                    // Moldura de destaque no álbum que está tocando.
+                    Box(Modifier.fillMaxWidth().aspectRatio(1f).then(if(playing)Modifier.border(1.5.dp,accent,shape).padding(3.dp) else Modifier)){
+                        Cover(a.tracks.first(),Modifier.fillMaxSize().clip(shape).border(1.dp,CobreColors.Linha,shape), thumbnail = true)
                     }
                     Text(a.title,color=CobreColors.Creme,maxLines=1,overflow=TextOverflow.Ellipsis,fontWeight=FontWeight.SemiBold,fontSize=14.sp,textAlign=TextAlign.Center,modifier=Modifier.padding(top=10.dp))
                     Text(buildString{append(a.artist);if(a.year>0)append(" · ${a.year}")}.uppercase(),color=CobreColors.Pedra,maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelSmall,fontSize=10.5.sp,textAlign=TextAlign.Center,modifier=Modifier.padding(top=2.dp))
                 }
-                DropdownMenu(expanded=menu,onDismissRequest={menu=false}) {
-                    DropdownMenuItem(text={Text("Reproduzir álbum")},onClick={menu=false;onPlayAlbum(a.tracks)})
-                    DropdownMenuItem(text={Text("Adicionar à fila")},onClick={menu=false;onQueueAlbum(a.tracks)})
-                    AlbumRepairMenuItem { menu = false; onRepair(a) }
-                    DropdownMenuItem(text={Text("Abrir álbum")},onClick={menu=false;onClick(a)})
-                }
+                AlbumLayoutMenu(menu, { menu = false }, a, onClick, onPlayAlbum, onQueueAlbum, onRepair)
             }
         }
     }
@@ -252,7 +260,7 @@ internal fun selectLibrarySource(tracks:List<Track>,source:LibrarySource):List<T
     }
 }
 @Composable
-private fun AlbumRepairMenuItem(onRepair: () -> Unit) {
+internal fun AlbumRepairMenuItem(onRepair: () -> Unit) {
     DropdownMenuItem(
         text = { Text("Corrigir metadados") },
         onClick = onRepair,

@@ -46,6 +46,13 @@ class MobileSettings(context: Context) {
         private set
     var vinylPlayer by mutableStateOf(appearancePrefs.getBoolean("vinyl_player", false))
         private set
+    internal var albumLayout by mutableStateOf(MobileAlbumLayout.fromKey(appearancePrefs.getString("album_layout", null)))
+        private set
+
+    internal fun saveAlbumLayout(layout: MobileAlbumLayout) {
+        albumLayout = layout
+        appearancePrefs.edit().putString("album_layout", layout.key).apply()
+    }
     var dynamicAlbumColors by mutableStateOf(appearancePrefs.getBoolean("dynamic_album_colors", false))
         private set
     internal var progressStyle by mutableStateOf(ProgressStyle.fromKey(appearancePrefs.getString("progress_style", null)))

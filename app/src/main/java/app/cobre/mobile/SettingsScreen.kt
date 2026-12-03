@@ -182,6 +182,15 @@ fun SettingsPage(settings:MobileSettings,folderUri:String?,desktopStatus:String,
                                 };repeat(4-row.size){Spacer(Modifier.weight(1f))}}}
                             }
                         }}
+                        CobreSectionLabel("Biblioteca", Modifier.padding(top = 14.dp))
+                        CobreCard {
+                            Column(Modifier.padding(vertical = 12.dp)) {
+                                Text("Visual dos álbuns", color = CobreColors.Creme, fontWeight = FontWeight.Medium, fontSize = 15.sp)
+                                CobreSegmented(MobileAlbumLayout.entries.map { it.label }, settings.albumLayout.ordinal, Modifier.padding(top = 10.dp)) {
+                                    settings.saveAlbumLayout(MobileAlbumLayout.entries[it])
+                                }
+                            }
+                        }
                         CobreSectionLabel("Player",Modifier.padding(top=14.dp))
                         CobreCard{
                             CobreSwitchRow("Player de vinil","Capa no centro de um disco animado durante a reprodução.",settings.vinylPlayer,onChecked=settings::saveVinylPlayer)

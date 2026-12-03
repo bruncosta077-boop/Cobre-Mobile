@@ -1,5 +1,9 @@
 # Cobre Mobile — status
 
+## 0.62.0 — Visuais dos álbuns
+
+- Grades redonda e quadrada e carrossel por gesto na biblioteca.
+
 ## 0.61.0 — Fluidez e navegação
 
 - Retorno à mesma posição na grade de álbuns e transição do mini player por gesto.
