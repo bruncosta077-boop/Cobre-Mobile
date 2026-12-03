@@ -1,5 +1,10 @@
 # Cobre Mobile — status
 
+## 0.54.0 — revisão de metadados por edição
+
+- Abra **Corrigir metadados** no menu da capa. A busca considera a pasta, os nomes de vários arquivos, a duração e a quantidade de faixas. Também aceita um link de edição do MusicBrainz.
+- A prévia diferencia faixas ambíguas e deixa a associação manual disponível. As correções exigem confirmação e ficam no Cobre.
+
 ## 0.53.0 — troca de aparelho pelo Cobre Connect
 
 - Em Conexões → Cobre Connect, envie ou traga a fila entre aparelhos conectados à mesma biblioteca do Desktop, incluindo a faixa e a posição.

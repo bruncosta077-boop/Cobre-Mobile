@@ -38,7 +38,7 @@ internal fun AlbumRepairDialog(album: Album, neighbors: List<Track>, repository:
     var reorder by remember { mutableStateOf(true) }
     var confirmReset by remember { mutableStateOf(false) }
     var includeNeighbors by remember { mutableStateOf(false) }
-    val files = if (includeNeighbors) album.tracks + neighbors else album.tracks
+    val files = if (includeNeighbors) (album.tracks + neighbors).distinctBy(Track::libraryIdentity) else album.tracks
     val scope = rememberCoroutineScope()
     var operation by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     fun run(action: suspend () -> Unit) {
@@ -64,7 +64,7 @@ internal fun AlbumRepairDialog(album: Album, neighbors: List<Track>, repository:
             LazyColumn(Modifier.heightIn(max = 470.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 if (edition == null) {
                     item {
-                        OutlinedTextField(title, { title = it.take(150) }, label = { Text("Álbum") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(title, { title = it.take(150) }, label = { Text("Álbum ou link do MusicBrainz") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     }
                     item {
                         OutlinedTextField(artist, { artist = it.take(150) }, label = { Text("Artista") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -90,7 +90,8 @@ internal fun AlbumRepairDialog(album: Album, neighbors: List<Track>, repository:
                             Column {
                                 Text(item.title, style = MaterialTheme.typography.titleSmall)
                                 Text(listOf(item.creditedArtist, item.date, item.country, item.format,
-                                    item.trackCount.takeIf { it > 0 }?.let { "$it faixas" }.orEmpty()).filter(String::isNotBlank).joinToString(" · "),
+                                    item.trackCount.takeIf { it > 0 }?.let { "$it faixas" }.orEmpty(),
+                                    item.matchingFiles.takeIf { it > 0 }?.let { "$it correspondências" }.orEmpty()).filter(String::isNotBlank).joinToString(" · "),
                                     style = MaterialTheme.typography.bodySmall)
                             }
                         }
@@ -108,6 +109,9 @@ internal fun AlbumRepairDialog(album: Album, neighbors: List<Track>, repository:
                             Text(file.displayName.ifBlank { file.title }, style = MaterialTheme.typography.bodySmall)
                             TextButton(enabled = !busy, onClick = { assigning = index }) {
                                 Text(match?.let { "Disco ${it.disc} · ${it.number}. ${it.title}" } ?: "Associar faixa…")
+                            }
+                            if (match != null && match.artists.isNotBlank() && match.artists != file.artist) {
+                                Text(match.artists, style = MaterialTheme.typography.bodySmall)
                             }
                             DropdownMenu(expanded = assigning == index, onDismissRequest = { assigning = -1 }, modifier = Modifier.heightIn(max = 300.dp)) {
                                 DropdownMenuItem(text = { Text("Deixar sem correção") }, onClick = { assignments = assignments - index; assigning = -1 })

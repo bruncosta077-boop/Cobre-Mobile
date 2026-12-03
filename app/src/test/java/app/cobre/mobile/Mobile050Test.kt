@@ -19,6 +19,26 @@ class Mobile050Test {
         assertTrue(titleSimilarity("東京", "大阪") < .8)
     }
 
+    @Test fun untaggedFilesMatchByUniqueLengthButNearIdenticalLengthsNeedReview() {
+        val files = listOf(RepairInput(emptyList(), 151_000, 0, 0), RepairInput(emptyList(), 227_000, 0, 0))
+        val reference = listOf(
+            AlbumInfoTrack("1", "First", "Band", 1, 1, 150_700),
+            AlbumInfoTrack("2", "Second", "Band", 1, 2, 226_800),
+            AlbumInfoTrack("3", "Bonus", "Band", 1, 3, 227_400),
+        )
+        assertEquals(mapOf(0 to 0), repairAssignments(files, reference))
+    }
+
+    @Test fun releaseLinkAndAlbumFolderCanSeedMissingTags() {
+        val id = "35c63df8-a58f-4b97-9e2f-2b8a3085c239"
+        assertEquals(id, musicBrainzReleaseId("https://musicbrainz.org/release/$id/"))
+        assertEquals(id, musicBrainzReleaseId(id.uppercase()))
+        assertNull(musicBrainzReleaseId("https://example.test/release/$id"))
+        assertNull(musicBrainzReleaseId("https://musicbrainz.org/recording/$id"))
+        assertEquals("Example Album", repairFolderAlbum("primary:Music/Band/Example Album/Disc 02"))
+        assertNull(repairFolderAlbum("primary:Downloads/"))
+    }
+
     @Test fun rangesMustStartAtTheRequestedOffsetAndEndAtTotalLength() {
         assertEquals(400L, actualRangeSize("bytes 100-399/400", 100))
         assertEquals(-1L, actualRangeSize("bytes 101-399/400", 100))

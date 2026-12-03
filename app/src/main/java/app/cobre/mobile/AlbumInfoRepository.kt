@@ -20,6 +20,7 @@ data class AlbumEdition(
     val country: String,
     val format: String,
     val trackCount: Int,
+    val matchingFiles: Int = 0,
 )
 
 data class AlbumInfoTrack(val position: String, val title: String, val artists: String, val disc: Int = 1,
@@ -85,24 +86,29 @@ class AlbumInfoRepository {
 
     suspend fun findForRepair(album: Album, artist: String, title: String): List<AlbumEdition> = withContext(Dispatchers.IO) {
         val artistName = artist.trim().take(150)
+        musicBrainzReleaseId(title)?.let { id ->
+            val requested = AlbumEdition(id, "", "", "", "", "", 0)
+            val row = editionDetails(requested)
+            return@withContext listOfNotNull(repairEdition(row))
+        }
+        val folder = album.tracks.mapNotNull { repairFolderAlbum(it.folderKey) }.distinctBy(::repairName).singleOrNull()
         val releaseName = title.trim().take(150)
         val candidates = linkedMapOf<String, Pair<AlbumEdition, Int>>()
-        fun add(row: JSONObject, weight: Int) {
-            val id = row.optString("id")
-            if (!id.matches(mbid)) return
-            val media = row.optJSONArray("media")
-            val formats = (0 until (media?.length() ?: 0)).mapNotNull { media?.optJSONObject(it) }
-            val count = row.optInt("track-count", formats.sumOf { it.optInt("track-count") })
-            val name = row.optString("title").takeIf(String::isNotBlank) ?: return
-            val credit = creditedArtist(row.optJSONArray("artist-credit"))
-            val rank = weight + if (repairName(name) == repairName(releaseName)) 30 else 0
-            val score = rank + (if (artistName.isNotBlank() && repairName(credit) == repairName(artistName)) 24 else 0) +
-                (if (count == album.tracks.size) 15 else 0)
-            val edition = AlbumEdition(id, name, credit, row.optString("date"), row.optString("country"),
-                formats.map { it.optString("format") }.filter(String::isNotBlank).distinct().joinToString(" / "), count)
-            if ((candidates[id]?.second ?: -1) < score) candidates[id] = edition to score
+        val votes = mutableMapOf<String, MutableSet<Int>>()
+        fun add(row: JSONObject, weight: Int, evidence: Int? = null) {
+            val edition = repairEdition(row) ?: return
+            val id = edition.id
+            evidence?.let { votes.getOrPut(id) { mutableSetOf() }.add(it) }
+            val rank = weight + if (repairName(edition.title) == repairName(releaseName)) 30 else 0
+            val score = rank + (if (artistName.isNotBlank() && repairName(edition.creditedArtist) == repairName(artistName)) 24 else 0) +
+                (if (edition.trackCount == album.tracks.size) 15 else 0)
+            val current = candidates[id]
+            if (current == null || current.second < score || current.first.trackCount == 0 && edition.trackCount > 0) {
+                candidates[id] = edition to maxOf(score, current?.second ?: 0)
+            }
         }
-        fun releaseSearch(query: String, weight: Int) {
+        suspend fun releaseSearch(query: String, weight: Int) {
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
             MusicBrainzRateLimiter.waitForSlot()
             val rows = requestJson("https://musicbrainz.org/ws/2/release/?query=${encode(query)}&limit=18&fmt=json")
                 ?.optJSONArray("releases") ?: return
@@ -114,25 +120,47 @@ class AlbumInfoRepository {
             releaseSearch("$titleClause AND tracks:${album.tracks.size}", 25)
             if (candidates.size < 6) releaseSearch(titleClause, 16)
         }
+        if (folder != null && repairName(folder) != repairName(releaseName) &&
+            (candidates.isEmpty() || candidates.values.maxOf { it.second } < 85)) {
+            releaseSearch("release:${quoteSearch(folder)} AND tracks:${album.tracks.size}", 28)
+        }
         if (candidates.isEmpty() || candidates.values.maxOf { it.second } < 85) {
-            val hints = album.tracks.flatMap(::repairHints).distinct().filter { it.length >= 4 }.take(3)
-            val lookups = hints.map { it to artistName } + if (artistName.isNotBlank()) hints.take(2).map { it to "" } else emptyList()
-            for ((hint, filterArtist) in lookups) {
+            val samples = album.tracks.mapIndexedNotNull { index, track ->
+                repairHints(track).filter { it.length >= 4 }.maxByOrNull(String::length)?.let {
+                    Triple(index, it, track.durationMs)
+                }
+            }.distinctBy { repairName(it.second) }
+            val hints = listOfNotNull(samples.firstOrNull(), samples.getOrNull(samples.size / 2), samples.lastOrNull()).distinct()
+            for ((index, hint, duration) in hints) {
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                val query = "recording:${quoteSearch(hint)}" +
-                    (if (filterArtist.isNotBlank()) " AND artistname:${quoteSearch(filterArtist)}" else "")
                 MusicBrainzRateLimiter.waitForSlot()
-                val rows = requestJson("https://musicbrainz.org/ws/2/recording/?query=${encode(query)}&limit=6&fmt=json")
+                val query = "recording:${quoteSearch(hint)}" +
+                    (if (duration >= 30_000) " AND dur:[${duration - 4_000} TO ${duration + 4_000}]" else "")
+                val rows = requestJson("https://musicbrainz.org/ws/2/recording/?query=${encode(query)}&limit=10&fmt=json")
                     ?.optJSONArray("recordings") ?: continue
                 for (i in 0 until rows.length()) {
                     val row = rows.optJSONObject(i) ?: continue
-                    if (titleSimilarity(hint, row.optString("title")) < 0.72) continue
+                    if (titleSimilarity(hint, row.optString("title")) < .8) continue
+                    val length = row.optLong("length")
+                    if (length > 0 && duration > 0 && kotlin.math.abs(length - duration) > 4_000) continue
                     val editions = row.optJSONArray("releases") ?: continue
-                    for (j in 0 until minOf(editions.length(), 16)) editions.optJSONObject(j)?.let { add(it, if (filterArtist.isBlank()) 12 else 18) }
+                    for (j in 0 until minOf(editions.length(), 18)) editions.optJSONObject(j)?.let { add(it, 16, index) }
                 }
             }
         }
-        candidates.values.sortedByDescending { it.second }.take(12).map { it.first }
+        candidates.values.sortedByDescending { (edition, weight) -> weight + 28 * votes[edition.id].orEmpty().size }
+            .take(12).map { (edition, _) -> edition.copy(matchingFiles = votes[edition.id].orEmpty().size) }
+    }
+
+    private fun repairEdition(row: JSONObject): AlbumEdition? {
+        val id = row.optString("id")
+        val title = row.optString("title").takeIf(String::isNotBlank) ?: return null
+        if (!id.matches(mbid)) return null
+        val media = row.optJSONArray("media")
+        val discs = (0 until (media?.length() ?: 0)).mapNotNull { media?.optJSONObject(it) }
+        return AlbumEdition(id, title, creditedArtist(row.optJSONArray("artist-credit")), row.optString("date"),
+            row.optString("country"), discs.map { it.optString("format") }.filter(String::isNotBlank).distinct().joinToString(" / "),
+            row.optInt("track-count", discs.sumOf { it.optInt("track-count") }))
     }
 
     suspend fun repairTracklist(edition: AlbumEdition): List<AlbumInfoTrack> = withContext(Dispatchers.IO) {
@@ -185,7 +213,7 @@ class AlbumInfoRepository {
         val connection = (URL(address).openConnection() as HttpURLConnection).apply {
             connectTimeout = 7_000; readTimeout = 12_000; instanceFollowRedirects = true
             requestMethod = "GET"; setRequestProperty("Accept", accept)
-            setRequestProperty("User-Agent", "CobreMobile/0.23 (https://github.com/bruncosta077-boop/Cobre-Mobile)")
+            setRequestProperty("User-Agent", "CobreMobile/${BuildConfig.VERSION_NAME} (https://github.com/bruncosta077-boop/Cobre-Mobile)")
         }
         return try {
             if (connection.responseCode != HttpURLConnection.HTTP_OK) return null

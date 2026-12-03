@@ -11,8 +11,8 @@ android {
         applicationId = "app.cobre.mobile"
         minSdk = 29          // loadThumbnail() e MediaStore moderno; ver STATUS.md
         targetSdk = 36
-        versionCode = 66
-        versionName = "0.53.0"
+        versionCode = 67
+        versionName = "0.54.0"
     }
     flavorDimensions += "distribution"
     productFlavors {

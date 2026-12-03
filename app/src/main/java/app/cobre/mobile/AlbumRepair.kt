@@ -41,7 +41,8 @@ internal class AlbumCorrections(context: Context) {
 }
 
 private val leadingNumber = Regex("^(?:(?:disc|disk|cd)\\s*\\d+[-_ .]+)?(?:\\d{1,3})(?:[ ._–-]+)", RegexOption.IGNORE_CASE)
-private val genericTitle = Regex("^(?:track|faixa|audio|música)[ _.-]*\\d*$", RegexOption.IGNORE_CASE)
+private val genericTitle = Regex("^(?:(?:track|faixa|audio|música|untitled|sem título)[ _.-]*\\d*|\\d+)$", RegexOption.IGNORE_CASE)
+private val genericFolder = Regex("^(?:música|músicas|music|downloads?|internal storage|unknown|sem álbum)(?:[ _.-]*\\d+)?$", RegexOption.IGNORE_CASE)
 private val marks = Regex("\\p{M}+")
 private val separators = Regex("[^\\p{L}\\p{N}]+")
 internal fun repairName(value: String): String = Normalizer.normalize(value.lowercase(), Normalizer.Form.NFD)
@@ -49,7 +50,27 @@ internal fun repairName(value: String): String = Normalizer.normalize(value.lowe
 
 internal fun repairHints(track: Track): List<String> = listOf(track.displayName.substringBeforeLast('.'), track.title)
     .map { it.replace(leadingNumber, "").replace('_',' ').trim().take(140) }
-    .filter { it.isNotBlank() && it.any(Char::isLetter) && !it.matches(genericTitle) }.distinct()
+    .filter { it.isNotBlank() && it.any(Char::isLetter) && !it.matches(genericTitle) }.distinctBy(::repairName)
+
+internal fun repairFolderAlbum(folderKey: String?): String? {
+    val folder = folderKey?.substringAfter(':')?.trim('/').orEmpty()
+    val name = folder.substringAfterLast('/')
+    if (name.isBlank()) return null
+    val parent = if (Regex("^(?:cd|disc|disk|disco|volume)[ _.-]*\\d+$", RegexOption.IGNORE_CASE).matches(name))
+        folder.substringBeforeLast('/', "").substringAfterLast('/') else name
+    return parent.trim().take(150).takeIf { it.length >= 3 && !genericFolder.matches(it) && it.any(Char::isLetter) }
+}
+
+internal fun musicBrainzReleaseId(value: String): String? {
+    val pattern = Regex("[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", RegexOption.IGNORE_CASE)
+    val text = value.trim()
+    if (pattern.matches(text)) return text.lowercase()
+    val url = runCatching { java.net.URI(text) }.getOrNull() ?: return null
+    if (!url.scheme.equals("https", true) || !url.host.equals("musicbrainz.org", true) ||
+        url.userInfo != null || url.port !in setOf(-1, 443)) return null
+    return url.path?.removePrefix("/release/")?.trimEnd('/')?.takeIf(pattern::matches)?.lowercase()
+        ?.takeIf { url.path.startsWith("/release/") }
+}
 
 internal fun titleSimilarity(left: String, right: String): Double =
     normalizedSimilarity(repairName(left).take(125), repairName(right).take(125))
@@ -83,7 +104,8 @@ internal fun repairAssignments(inputs: List<RepairInput>, reference: List<AlbumI
             val lengthConflict = file.duration > 0 && target.lengthMs > 0 && delta > maxOf(14_000, target.lengthMs / 12)
             if (lengthConflict) return@mapIndexedNotNull null
             val similarity = names.maxOfOrNull { normalizedSimilarity(it, referenceNames[position]) } ?: 0.0
-            if (similarity < .8 && !(samePosition && close)) return@mapIndexedNotNull null
+            val durationOnly = delta <= 1_250 && file.duration >= 30_000 && names.isEmpty()
+            if (similarity < .8 && !(samePosition && close) && !durationOnly) return@mapIndexedNotNull null
             val score = (similarity * 60).toInt() + (if (close) 18 else 0) + (if (samePosition) 9 else 0)
             Match(index, position, score)
         }
@@ -98,6 +120,11 @@ internal fun repairAssignments(inputs: List<RepairInput>, reference: List<AlbumI
 }
 
 internal fun Track.repairInput(): RepairInput {
-    val filePosition = Regex("^(\\d{1,2})[ ._–-]+").find(displayName.ifBlank { title })?.groupValues?.get(1)?.toIntOrNull()
-    return RepairInput(repairHints(this), durationMs, discNumber, trackNumber.takeIf { it > 0 } ?: filePosition ?: 0)
+    val filename = displayName.ifBlank { title }.substringBeforeLast('.')
+    val numbered = Regex("^(?:(?:cd|disc|disk|disco)\\s*(\\d{1,3})[ ._–-]+)?(?:(?:track|faixa)[ ._–-]*)?(\\d{1,3})(?:[ ._–-]+|$)", RegexOption.IGNORE_CASE)
+        .find(filename)
+    val fileDisc = numbered?.groupValues?.get(1)?.toIntOrNull()
+    val fileNumber = numbered?.groupValues?.get(2)?.toIntOrNull()
+    return RepairInput(repairHints(this), durationMs, discNumber.takeIf { it > 0 } ?: fileDisc ?: 0,
+        trackNumber.takeIf { it > 0 } ?: fileNumber ?: 0)
 }
