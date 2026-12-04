@@ -53,7 +53,7 @@ private fun creditedReleaseArtist(rows: JSONArray): String = buildString {
 internal class AlbumReleaseDates(context: Context, private val source: AlbumInfoRepository = AlbumInfoRepository()) {
     private val prefs = context.applicationContext.getSharedPreferences("cobre-release-dates", Context.MODE_PRIVATE)
 
-    suspend fun resolve(albums: List<Album>, publish: (List<Album>) -> Unit) {
+    suspend fun resolve(albums: List<Album>, publish: suspend (List<Album>) -> Unit) {
         val candidates = withContext(Dispatchers.Default) {
             albums.filter { it.year <= 0 && albumIdentity(it.artist).isNotBlank() && albumIdentity(it.title).isNotBlank() }
                 .distinctBy(::key)

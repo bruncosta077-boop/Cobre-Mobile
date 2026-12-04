@@ -1,5 +1,11 @@
 # Histórico de versões — Cobre Mobile
 
+## 0.73.0 — Abertura e navegação mais rápidas
+
+- A biblioteca aparece assim que a primeira fonte está pronta. A manutenção dos downloads fica para depois da abertura e a restauração da fila roda em segundo plano.
+- Ao voltar de um álbum, a grade mantém as capas já carregadas e a posição da rolagem. Reabrir o álbum mais recente reaproveita a tela, e a miniatura da grade aparece enquanto carrega a versão maior da capa.
+- As ordenações por artista e ano ficam prontas no mesmo catálogo, sem montar a biblioteca de novo a cada troca.
+
 ## 0.72.0 — Biblioteca e player mais fluidos
 
 - As capas são carregadas em segundo plano, com miniaturas menores para a fila e o mini player. A memória usada pelas capas tem um limite ajustado ao aparelho.

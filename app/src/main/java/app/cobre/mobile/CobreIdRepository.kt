@@ -35,13 +35,15 @@ class CobreIdRepository(context: Context) {
         val legacyEmail = legacyPrefs.getString("email", null)
         val legacyServer = legacyPrefs.getString("server_url", null)
         val legacyToken = legacyPrefs.getString("refresh_token", null)
-        val settingsEditor = prefs.edit()
-        if (!prefs.contains("email") && legacyEmail != null) settingsEditor.putString("email", legacyEmail)
-        if (!prefs.contains("server_url") && legacyServer != null) settingsEditor.putString("server_url", legacyServer)
-        val settingsMoved = settingsEditor.commit()
-        val tokenMoved = legacyToken.isNullOrBlank() || !secretPrefs.getString("refresh_token", null).isNullOrBlank() ||
-            runCatching { saveRefreshToken(legacyToken); true }.getOrDefault(false)
-        if (settingsMoved && tokenMoved) legacyPrefs.edit().clear().commit()
+        if (legacyEmail != null || legacyServer != null || !legacyToken.isNullOrBlank()) {
+            val settingsEditor = prefs.edit()
+            if (!prefs.contains("email") && legacyEmail != null) settingsEditor.putString("email", legacyEmail)
+            if (!prefs.contains("server_url") && legacyServer != null) settingsEditor.putString("server_url", legacyServer)
+            val settingsMoved = settingsEditor.commit()
+            val tokenMoved = legacyToken.isNullOrBlank() || !secretPrefs.getString("refresh_token", null).isNullOrBlank() ||
+                runCatching { saveRefreshToken(legacyToken); true }.getOrDefault(false)
+            if (settingsMoved && tokenMoved) legacyPrefs.edit().clear().commit()
+        }
     }
 
     val serverUrl: String get() = prefs.getString("server_url", "").orEmpty()

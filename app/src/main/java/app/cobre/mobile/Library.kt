@@ -196,11 +196,13 @@ class LocalLibrary(private val context: Context) {
         }
     }
 
-    fun albums(tracks: List<Track>): List<Album> = tracks.groupBy(Track::albumGroupKey)
+    fun albums(tracks: List<Track>): List<Album> = AlbumOrder.Artist.arrange(groupAlbums(tracks))
+
+    internal fun groupAlbums(tracks: List<Track>): List<Album> = tracks.groupBy(Track::albumGroupKey)
         .map { (_, group) ->
             val sorted = group.sortedWith(compareBy<Track>({ it.discNumber.coerceAtLeast(1) }, { it.trackNumber.takeIf { n -> n > 0 } ?: Int.MAX_VALUE }, { it.title.lowercase() }))
-            Album(sorted.first().albumArtist, sorted.first().album, sorted.map(Track::year).firstOrNull { it > 0 } ?: 0, sorted)
-        }.let(AlbumOrder.Artist::arrange)
+            Album(sorted.first().albumArtist, sorted.first().album, sorted.firstOrNull { it.year > 0 }?.year ?: 0, sorted)
+        }
 
     fun artists(tracks: List<Track>): List<Artist> = artistsFromAlbums(albums(tracks))
 

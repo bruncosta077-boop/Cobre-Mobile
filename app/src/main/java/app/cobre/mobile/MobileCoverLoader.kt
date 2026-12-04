@@ -49,6 +49,12 @@ internal class MobileCoverLoader(
 
     fun cached(request: CoverRequest): Bitmap? = requestKeys.get(request)?.let(bitmaps::get)
 
+    fun preview(request: CoverRequest): Bitmap? = when (request.pixels) {
+        720 -> cached(request.copy(pixels = 320)) ?: cached(request.copy(pixels = 256))
+        320 -> cached(request.copy(pixels = 256))
+        else -> null
+    }
+
     suspend fun load(request: CoverRequest): Bitmap? = withContext(Dispatchers.IO) {
         cached(request)?.let { return@withContext it }
         val (track, pixels, revision, authorization) = request

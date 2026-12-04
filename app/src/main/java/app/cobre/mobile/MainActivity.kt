@@ -71,6 +71,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -97,6 +99,7 @@ data class AccountUi(val signedIn:Boolean=false,val email:String="",val devices:
 class MainActivity:ComponentActivity(){
     private lateinit var player:PlayerController
     override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState); player=PlayerController(applicationContext)
+        if (PlaybackService.isRunning()) player.connect()
         setContent {
             val settings=remember{MobileSettings(applicationContext)}
             val accent=Color(settings.accentPrimary.toLong() and 0xFFFFFFFFL)
@@ -118,7 +121,7 @@ class MainActivity:ComponentActivity(){
     var folderUri by remember{mutableStateOf(settings.folderUri)}
     val folderPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()){uri->if(uri!=null){runCatching{context.contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)};settings.setFolder(uri.toString());folderUri=uri.toString()}}
     var localRefreshKey by remember { mutableIntStateOf(0) }
-    var localTracks by remember(folderUri, granted){mutableStateOf<List<Track>?>(null)}; var desktopTracks by remember{mutableStateOf<List<Track>>(emptyList())}; var desktopStatus by remember{mutableStateOf("")}; var desktopCatalogResponseMs by remember{mutableStateOf<Long?>(null)}
+    var localTracks by remember(folderUri, granted){mutableStateOf<List<Track>?>(if (granted) null else emptyList())}; var desktopTracks by remember{mutableStateOf<List<Track>>(emptyList())}; var desktopStatus by remember{mutableStateOf("")}; var desktopCatalogResponseMs by remember{mutableStateOf<Long?>(null)}
     var desktopRefreshKey by remember{mutableIntStateOf(0)}
     var desktopAuthorizationRevision by remember{mutableIntStateOf(0)}
     var librarySource by remember{mutableStateOf(LibrarySource.All)}
@@ -128,28 +131,32 @@ class MainActivity:ComponentActivity(){
     LaunchedEffect(correctionsStore) { corrections = correctionsStore.load() }
     var offlineReady by remember{mutableStateOf(false)}
     var offlineStorage by remember{mutableStateOf(OfflineStorageSummary(0,0,2L*1024*1024*1024))}
-    LaunchedEffect(offlineStore){offlineStorage=offlineStore.load();offlineReady=true}
+    LaunchedEffect(offlineStore){
+        offlineStorage=offlineStore.load()
+        offlineReady=true
+        delay(4_000)
+        offlineStore.cleanAbandonedDownloads()
+    }
     LaunchedEffect(offlineTracks){if(offlineReady)offlineStorage=offlineStore.storageSummary()}
     LaunchedEffect(collections){collections.load()}
     LaunchedEffect(IdentityKey(localTracks), settings.portableRestoreRevision) { collections.rebindPortableTracks(localTracks.orEmpty()) }
     val catalogIdentity=IdentityKey(localTracks,offlineTracks,desktopTracks)
-    val rawTracks by produceState<List<Track>?>(null, catalogIdentity) {
+    val waitingForFirstSource = localTracks.isNullOrEmpty() && offlineTracks.isEmpty() && desktopTracks.isEmpty() &&
+        (!offlineReady || localTracks == null)
+    val librarySnapshot by produceState<LibrarySnapshot?>(null, catalogIdentity, waitingForFirstSource, corrections) {
+        if (waitingForFirstSource) {
+            value = null
+            return@produceState
+        }
         val local = localTracks
         val remote = desktopTracks
+        val edits = corrections
         value = withContext(Dispatchers.Default) {
-            local?.let { items -> buildList(items.size + offlineTracks.size + remote.size) {
-                addAll(items)
-                addAll(offlineTracks)
-                addAll(remote)
-            } }
+            buildLibrarySnapshot(local.orEmpty(), offlineTracks, remote, edits)
         }
     }
-    val allTracks by produceState<List<Track>?>(null, IdentityKey(rawTracks), corrections) {
-        val snapshot = rawTracks
-        value = if (corrections.isEmpty()) snapshot else withContext(Dispatchers.Default) {
-            snapshot?.map { corrections[it.libraryIdentity()]?.apply(it) ?: it }
-        }
-    }
+    val rawTracks = librarySnapshot?.rawTracks
+    val allTracks = librarySnapshot?.correctedTracks
     LaunchedEffect(IdentityKey(desktopTracks), offlineReady) {
         if (desktopTracks.isNotEmpty()) {
             collections.rebindRemoteTracks(desktopTracks)
@@ -157,15 +164,14 @@ class MainActivity:ComponentActivity(){
         }
     }
     val allTracksIdentity=IdentityKey(allTracks)
-    val tracksBySource by produceState<Map<LibrarySource, List<Track>>?>(null, allTracksIdentity) {
-        val snapshot = allTracks
-        value = snapshot?.let { items -> withContext(Dispatchers.Default) {
-            LibrarySource.entries.associateWith { selectLibrarySource(items, it) }
-        } }
+    val tracks = librarySnapshot?.tracksBySource?.get(librarySource)
+    val sourceCounts = librarySnapshot?.sourceCounts.orEmpty()
+    val libraryCatalog = rememberLibraryCatalog(tracks, library)
+    LaunchedEffect(player) {
+        withTimeoutOrNull(1_250) { snapshotFlow { libraryCatalog.value != null }.first { it } }
+        withFrameNanos { }
+        player.connect()
     }
-    val tracks = tracksBySource?.get(librarySource)
-    val sourceCounts = remember(IdentityKey(tracksBySource)) { tracksBySource?.mapValues { it.value.size }.orEmpty() }
-    val libraryCatalog = rememberLibraryCatalog(tracks, library, settings.albumOrder)
     val desktopLibrary=remember{DesktopLibraryRepository()}
     var reviewLibraryOpen by remember { mutableStateOf(false) }
     var reviewUndoAvailable by remember { mutableStateOf(false) }
@@ -180,7 +186,7 @@ class MainActivity:ComponentActivity(){
         if(page!=destination||search!=destinationSearch){pageHistory.add(page to search);if(pageHistory.size>20)pageHistory.removeAt(0)}
         page=destination;search=destinationSearch
     }
-    BackHandler(enabled=fullPlayer||page==Page.Library&&(album!=null||artist!=null||search)||page!=Page.Library){
+    CobreBackHandler({ fullPlayer || page != Page.Library || album != null || artist != null || search }) {
         when{
             fullPlayer->fullPlayer=false
             page==Page.Library&&album!=null->album=null
@@ -346,7 +352,7 @@ class MainActivity:ComponentActivity(){
             updateBusy=false
         }
     }
-    LaunchedEffect(Unit){if(!BuildConfig.PLAY_DISTRIBUTION){checkForMobileUpdate(false);while(isActive){delay(60*60*1000L);checkForMobileUpdate(false)}}}
+    LaunchedEffect(Unit){if(!BuildConfig.PLAY_DISTRIBUTION){delay(1_250);checkForMobileUpdate(false);while(isActive){delay(60*60*1000L);checkForMobileUpdate(false)}}}
     LaunchedEffect(Unit){
         if(!granted)askAudio.launch(permission)
         if(accountRepo.hasSavedSession&&accountRepo.serverUrl.isNotBlank()){
@@ -624,11 +630,10 @@ class MainActivity:ComponentActivity(){
             Box(Modifier.weight(1f).fillMaxWidth()){
                 when(page){
                     Page.Library->when{
-                        localTracks==null->Loading()
                         tracks==null->Loading("Organizando sua biblioteca…")
                         tracks.isNullOrEmpty()&&desktopStatus.startsWith("Conectando")->Loading("Conectando ao Cobre Desktop…")
                         tracks.isNullOrEmpty()&&!granted->EmptyState(Icons.Default.LibraryMusic,"Sua música começa aqui","Conecte ao computador ou permita acesso ao áudio para usar a biblioteca deste aparelho."){askAudio.launch(permission)}
-                        else->LibraryPage(tracks.orEmpty(),library,libraryCatalog,collections,offlineTracks,downloadMessage,downloadProgress,activeDownload,::downloadTrack,{list,label->downloadTracksBatch(list,label)},tab,query,album,artist,librarySource,sourceCounts,desktopStatus,{navigateTo(Page.Account,false)},{librarySource=it},{tab=it;album=null;artist=null},{album=it},{artist=it},{album=null;artist=null},{list,index->
+                        else->LibraryPage(tracks.orEmpty(),library,libraryCatalog,collections,offlineTracks,downloadMessage,downloadProgress,activeDownload,::downloadTrack,{list,label->downloadTracksBatch(list,label)},tab,query,{album},artist,librarySource,sourceCounts,desktopStatus,{navigateTo(Page.Account,false)},{librarySource=it},{tab=it;album=null;artist=null},{album=it},{artist=it},{album=null;artist=null},{list,index->
                             if(Build.VERSION.SDK_INT>=33&&ContextCompat.checkSelfPermission(context,Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
                             playAvailable(list,index,player::play)
                          },player::addToQueue,{selectedAlbum->coverSearchAlbum=selectedAlbum},{selectedAlbum->albumInfoAlbum=selectedAlbum},
@@ -883,6 +888,11 @@ class MainActivity:ComponentActivity(){
             confirmButton={TextButton(onClick={installedReleaseNotes=null}){Text("Entendi",color=MaterialTheme.colorScheme.primary)}},
         )
     }
+}
+
+@Composable
+private fun CobreBackHandler(enabled: () -> Boolean, onBack: () -> Unit) {
+    BackHandler(enabled = enabled(), onBack = onBack)
 }
 
 private suspend fun sendMeasuredPresence(repository:CobreIdRepository,context:android.content.Context,catalogResponseMs:Long?,track:Track?=null,playing:Boolean=false,positionMs:Long=0L){

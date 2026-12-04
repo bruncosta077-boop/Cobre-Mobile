@@ -245,10 +245,11 @@ private fun Modifier.recordEdgeScroll(pager: PagerState, direction: Float): Modi
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 internal fun RecordAlbumTransition(
-    album: Album?,
+    selectedAlbum: () -> Album?,
     browse: @Composable (Boolean, @Composable (Album) -> Modifier) -> Unit,
     detail: @Composable (Album, Modifier) -> Unit,
 ) {
+    val album = selectedAlbum()
     SharedTransitionLayout(Modifier.fillMaxSize()) {
         AnimatedContent(
             targetState = album,

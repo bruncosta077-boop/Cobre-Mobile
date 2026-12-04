@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.input.pointer.pointerInput
@@ -141,7 +142,7 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
     }
 }
 
-@Composable internal fun LibraryPage(tracks:List<Track>,library:LocalLibrary,catalog:State<LibraryCatalog?>,collections:LibraryCollections,offlineTracks:List<Track>,downloadMessage:String,downloadProgress:Int,activeDownload:String?,onDownload:(Track)->Unit,onDownloadBatch:(List<Track>,String)->Unit,tab:LibraryTab,query:String,album:Album?,artist:Artist?,source:LibrarySource,sourceCounts:Map<LibrarySource,Int>,desktopStatus:String,onOpenConnections:()->Unit,onSource:(LibrarySource)->Unit,onTab:(LibraryTab)->Unit,onAlbum:(Album)->Unit,onArtist:(Artist)->Unit,onBack:()->Unit,onPlay:(List<Track>,Int)->Unit,onQueue:(Track)->Unit,onSearchCovers:(Album)->Unit,onAlbumInfo:(Album)->Unit,onRepair:(Album)->Unit,currentUri:Uri?=null,albumGridState:LazyGridState=rememberLazyGridState(),albumLayout:MobileAlbumLayout=MobileAlbumLayout.Square,
+@Composable internal fun LibraryPage(tracks:List<Track>,library:LocalLibrary,catalog:State<LibraryCatalog?>,collections:LibraryCollections,offlineTracks:List<Track>,downloadMessage:String,downloadProgress:Int,activeDownload:String?,onDownload:(Track)->Unit,onDownloadBatch:(List<Track>,String)->Unit,tab:LibraryTab,query:String,selectedAlbum:()->Album?,artist:Artist?,source:LibrarySource,sourceCounts:Map<LibrarySource,Int>,desktopStatus:String,onOpenConnections:()->Unit,onSource:(LibrarySource)->Unit,onTab:(LibraryTab)->Unit,onAlbum:(Album)->Unit,onArtist:(Artist)->Unit,onBack:()->Unit,onPlay:(List<Track>,Int)->Unit,onQueue:(Track)->Unit,onSearchCovers:(Album)->Unit,onAlbumInfo:(Album)->Unit,onRepair:(Album)->Unit,currentUri:Uri?=null,albumGridState:LazyGridState=rememberLazyGridState(),albumLayout:MobileAlbumLayout=MobileAlbumLayout.Square,
     selectedRecord:String?=null,onRecordSelected:(String)->Unit={},albumOrder:AlbumOrder=AlbumOrder.Artist,
     onAlbumOrder:(AlbumOrder)->Unit={}, onReviewLibrary:()->Unit={},
     offlineAlbumAction:(Album)->OfflineGroupAction?={null}){
@@ -153,7 +154,6 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
         AlbumPage(item, collections, onBack, onPlay, onQueue, onDownloadBatch,
             { onSearchCovers(item) }, { onAlbumInfo(item) }, { onRepair(item) }, artwork, offlineAlbumAction(item))
     }
-    if (album != null && !recordMotion) { detail(album, Modifier); return }
     val q=query.trim().lowercase()
     val trackSnapshotIdentity=IdentityKey(tracks)
     val filtered = if (q.isBlank()) tracks else produceState(tracks, trackSnapshotIdentity, q) {
@@ -167,18 +167,18 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
     }.value
     val currentCatalog = catalog.value?.takeIf { it.tracks === tracks }
     val libraryViews = if (filtered === tracks) currentCatalog?.views
-    else produceState<LibraryViews?>(null, IdentityKey(currentCatalog, filtered), albumOrder) {
+    else produceState<LibraryViews?>(null, IdentityKey(currentCatalog, filtered)) {
         value = withContext(Dispatchers.Default) {
             val albums = currentCatalog?.albums ?: return@withContext null
             val matches = filtered.mapTo(hashSetOf()) { it.uri }
-            buildLibraryViews(library, albums.filter { album -> album.tracks.any { it.uri in matches } }, albumOrder)
+            buildLibraryViews(library, albums.filter { album -> album.tracks.any { it.uri in matches } })
         }
     }.value
     if (artist != null) {
         val current = libraryViews?.artists?.firstOrNull { it.name == artist.name } ?: artist
         val pending = current.albums.count { it.year <= 0 }
         val available = current.albums.filter { (it.year <= 0) == pendingDates }
-        Column {
+        RetainedLibraryView(selectedAlbum, detail) { Column {
             Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = if (wide) 0.dp else 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Voltar", tint = MaterialTheme.colorScheme.primary) }
                 Column(Modifier.weight(1f)) {
@@ -193,7 +193,7 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
             if (available.isEmpty()) AlbumDateEmpty(pendingDates, pending) { pendingDates = !pendingDates }
             else AlbumGrid(available, onAlbum, { onPlay(it, 0) }, { it.forEach(onQueue) }, currentUri, onRepair,
                 layout = if (albumLayout == MobileAlbumLayout.Round) albumLayout else MobileAlbumLayout.Square)
-        }
+        } }
         return
     }
     val browse: @Composable (Boolean, @Composable (Album) -> Modifier) -> Unit = { opening, artwork ->
@@ -236,7 +236,7 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
             when{filtered.isEmpty()->EmptyState(Icons.Default.LibraryMusic,if(source==LibrarySource.Downloaded)"Nenhuma faixa baixada" else if(q.isBlank())"Sua biblioteca está vazia" else "Nada encontrado",if(source==LibrarySource.Downloaded)"Na aba Computador, abra Faixas e toque no ícone de download para ouvir sem conexão." else if(q.isBlank()&&desktopStatus.isNotBlank()&&!desktopStatus.startsWith("Computador conectado"))desktopStatus else if(q.isBlank())"Conecte o computador para acessar sua coleção, ou escolha uma pasta local nas configurações." else "Tente outro nome de faixa, álbum ou artista.",actionLabel=if(source==LibrarySource.Downloaded)"" else "Conectar computador",action=if(source==LibrarySource.Downloaded)null else onOpenConnections)
                 tab == LibraryTab.Albums -> {
                     val catalog = libraryViews
-                    val available = if (pendingDates) catalog?.pending else catalog?.albums
+                    val available = if (pendingDates) catalog?.pending else catalog?.albums(albumOrder)
                     when {
                         available == null -> Loading("Organizando álbuns…")
                         available.isEmpty() -> AlbumDateEmpty(pendingDates, catalog?.pending?.size ?: 0) { pendingDates = !pendingDates }
@@ -252,8 +252,30 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
                 else->TrackList(filtered,{i->onPlay(filtered,i)},onQueue,collections,offlineTracks,activeDownload,onDownload,currentUri)}
         }
     }
-    if (recordMotion) RecordAlbumTransition(album, browse, detail)
-    else browse(false) { Modifier }
+    if (recordMotion) RecordAlbumTransition(selectedAlbum, browse, detail)
+    else RetainedLibraryView(selectedAlbum, detail) { browse(false) { Modifier } }
+}
+
+/** Keep the existing lazy cells and scroll state. Only the visible screen is measured or placed. */
+@Composable
+private fun RetainedLibraryView(
+    selectedAlbum: () -> Album?,
+    detail: @Composable (Album, Modifier) -> Unit,
+    browse: @Composable () -> Unit,
+) {
+    val active = selectedAlbum()
+    var lastOpened by remember { mutableStateOf<Album?>(null) }
+    val recent = active ?: lastOpened
+    SideEffect { if (active != null) lastOpened = active }
+    Layout(modifier = Modifier.fillMaxSize(), content = {
+        Box(Modifier.fillMaxSize()) { browse() }
+        recent?.let { album ->
+            key(album.key) { Box(Modifier.fillMaxSize()) { detail(album, Modifier) } }
+        }
+    }) { screens, constraints ->
+        val visible = screens[if (active == null) 0 else 1].measure(constraints)
+        layout(visible.width, visible.height) { visible.placeRelative(0, 0) }
+    }
 }
 
 private fun librarySourceIcon(source: LibrarySource) = when (source) {
@@ -344,30 +366,59 @@ private fun AlbumDateEmpty(showPending: Boolean, pending: Int, onToggle: () -> U
         actionLabel = if (pending > 0) "Ver álbuns" else "", action = if (pending > 0) onToggle else null)
 }
 
-internal data class LibraryViews(val albums: List<Album>, val pending: List<Album>, val artists: List<Artist>)
+internal class LibrarySnapshot(
+    val rawTracks: List<Track>,
+    val correctedTracks: List<Track>,
+    val tracksBySource: Map<LibrarySource, List<Track>>,
+) {
+    val sourceCounts = tracksBySource.mapValues { it.value.size }
+}
+
+internal fun buildLibrarySnapshot(
+    local: List<Track>, offline: List<Track>, remote: List<Track>, corrections: Map<String, TrackCorrection>,
+): LibrarySnapshot {
+    val raw = buildList(local.size + offline.size + remote.size) {
+        addAll(local)
+        addAll(offline)
+        addAll(remote)
+    }
+    val corrected = if (corrections.isEmpty()) raw else raw.map {
+        corrections[it.libraryIdentity()]?.apply(it) ?: it
+    }
+    return LibrarySnapshot(raw, corrected, LibrarySource.entries.associateWith { selectLibrarySource(corrected, it) })
+}
+
+internal class LibraryViews(
+    private val artistOrder: List<Album>,
+    private val releaseOrder: List<Album>,
+    val pending: List<Album>,
+    val artists: List<Artist>,
+) {
+    fun albums(order: AlbumOrder) = if (order == AlbumOrder.Artist) artistOrder else releaseOrder
+}
+
 internal class LibraryCatalog(val tracks: List<Track>, val albums: List<Album>, val views: LibraryViews)
 
 @Composable
-internal fun rememberLibraryCatalog(tracks: List<Track>?, library: LocalLibrary, order: AlbumOrder): State<LibraryCatalog?> {
+internal fun rememberLibraryCatalog(tracks: List<Track>?, library: LocalLibrary): State<LibraryCatalog?> {
     val context = LocalContext.current.applicationContext
     val dates = remember(context) { AlbumReleaseDates(context) }
     val identity = IdentityKey(tracks)
-    val catalog by produceState<Pair<List<Track>, List<Album>>?>(null, identity) {
+    return produceState<LibraryCatalog?>(null, identity) {
         val items = tracks ?: return@produceState
-        val albums = withContext(Dispatchers.Default) { library.albums(items) }
-        dates.resolve(albums) { value = items to it }
-    }
-    return produceState<LibraryCatalog?>(null, IdentityKey(catalog), order) {
-        val (items, albums) = catalog ?: return@produceState
-        value = withContext(Dispatchers.Default) { LibraryCatalog(items, albums, buildLibraryViews(library, albums, order)) }
+        val albums = withContext(Dispatchers.Default) { library.groupAlbums(items) }
+        dates.resolve(albums) { updated ->
+            value = withContext(Dispatchers.Default) { LibraryCatalog(items, updated, buildLibraryViews(library, updated)) }
+        }
     }
 }
 
-private fun buildLibraryViews(library: LocalLibrary, albums: List<Album>, order: AlbumOrder): LibraryViews {
+private fun buildLibraryViews(library: LocalLibrary, albums: List<Album>): LibraryViews {
     val artistOrder = AlbumOrder.Artist.arrange(albums)
     val (dated, pending) = artistOrder.partition { it.year > 0 }
     return LibraryViews(
-        if (order == AlbumOrder.Artist) dated else order.arrange(dated),
+        dated,
+        AlbumOrder.Release.arrange(dated),
         pending,
         library.artistsFromAlbums(artistOrder),
     )
@@ -522,6 +573,7 @@ private fun AlbumCoverWithRepairMenu(album: Album, onRepair: () -> Unit, artwork
             artwork.fillMaxWidth().aspectRatio(1.05f).clip(RoundedCornerShape(14.dp))
                 .pointerInput(album.key) { detectTapGestures(onLongPress = { openMenu() }) }
                 .semantics { onLongClick(label = "Opções do álbum") { openMenu(); true } },
+            pixels = if (LocalWideMobileLayout.current) 320 else 720,
         )
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             AlbumRepairMenuItem {

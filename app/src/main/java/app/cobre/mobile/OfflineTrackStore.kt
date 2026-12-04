@@ -5,6 +5,8 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.net.Uri
+import android.system.Os
+import android.system.OsConstants
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
@@ -37,10 +39,13 @@ class OfflineTrackStore private constructor(context: Context) {
         private set
 
     suspend fun load(): OfflineStorageSummary = operations.withLock { withContext(Dispatchers.IO) {
-        cleanupOrphanFiles()
         tracks = readAll()
         storageSummaryOnIo()
     }}
+
+    internal suspend fun cleanAbandonedDownloads() = operations.withLock {
+        withContext(Dispatchers.IO) { cleanupOrphanFiles() }
+    }
 
     suspend fun contains(track: Track): Boolean = withContext(Dispatchers.IO) { findCopy(track) != null }
 
@@ -282,11 +287,12 @@ class OfflineTrackStore private constructor(context: Context) {
 
     private fun readAll(): List<Track> {
         val missingFiles = mutableListOf<String>()
+        val directory = offlineDirectory()
         val result = db.readableDatabase.query("offline_tracks", OFFLINE_COLUMNS, null, null, null, null, "saved_at DESC").use { cursor ->
             buildList(cursor.count) {
                 while (cursor.moveToNext()) {
                     val storedPath=cursor.getString(1)
-                    val track = offlineTrack(cursor)
+                    val track = offlineTrack(cursor, directory)
                     if (track == null) {
                         missingFiles += storedPath
                         continue
@@ -301,8 +307,8 @@ class OfflineTrackStore private constructor(context: Context) {
 
     private fun offlineId(file: File): Long = -file.name.take(15).toLong(16).coerceAtLeast(1)
 
-    private fun offlineTrack(cursor: android.database.Cursor): Track? {
-        val file = ownedAudioFile(cursor.getString(1))?.takeIf { it.isFile && it.length() > 0 } ?: return null
+    private fun offlineTrack(cursor: android.database.Cursor, directory: File = offlineDirectory()): Track? {
+        val file = readableAudioFile(cursor.getString(1), directory) ?: return null
         return Track(offlineId(file), Uri.fromFile(file), cursor.getString(3), cursor.getString(4), cursor.getString(5),
             cursor.getString(6), cursor.getInt(7), cursor.getInt(8), cursor.getLong(9), cursor.getInt(10), Uri.parse(cursor.getString(0)),
             desktopHostId = cursor.getString(11), albumEditionId = cursor.getString(13))
@@ -314,7 +320,7 @@ class OfflineTrackStore private constructor(context: Context) {
         if (!directory.isDirectory) return
         val referenced = db.readableDatabase.query("offline_tracks", arrayOf("file_path"), null, null, null, null, null)
             .use { cursor -> buildSet {
-                while (cursor.moveToNext()) ownedAudioFile(cursor.getString(0))?.let { add(it.canonicalPath) }
+                while (cursor.moveToNext()) ownedAudioFile(cursor.getString(0), directory)?.let { add(it.path) }
             } }
         directory.listFiles().orEmpty().forEach { candidate ->
             val file = runCatching { candidate.canonicalFile }.getOrNull() ?: return@forEach
@@ -323,16 +329,25 @@ class OfflineTrackStore private constructor(context: Context) {
                 file.isFile && file.name.matches(PART_STATE_NAME) &&
                     (System.currentTimeMillis() - file.lastModified() > 48L * 3600 * 1000 ||
                         !File(directory, file.nameWithoutExtension + if (file.extension == "part") ".resume" else ".part").isFile) -> file.delete()
-                file.isFile && file.name.matches(AUDIO_FILE_NAME) && file.canonicalPath !in referenced -> file.delete()
+                file.isFile && file.name.matches(AUDIO_FILE_NAME) && file.path !in referenced -> file.delete()
             }
         }
     }
 
     private fun offlineDirectory()=File(appContext.filesDir,"offline-audio").canonicalFile
 
-    private fun ownedAudioFile(path:String):File?=runCatching{
+    private fun readableAudioFile(path: String, directory: File): File? {
+        val file = File(path)
+        if (file.parentFile == directory && file.name.matches(AUDIO_FILE_NAME)) {
+            val stat = runCatching { Os.lstat(file.path) }.getOrNull() ?: return null
+            if (OsConstants.S_ISREG(stat.st_mode)) return file.takeIf { stat.st_size > 0 }
+        }
+        return ownedAudioFile(path, directory)?.takeIf { it.isFile && it.length() > 0 }
+    }
+
+    private fun ownedAudioFile(path:String, directory: File = offlineDirectory()):File?=runCatching{
         val file=File(path).canonicalFile
-        file.takeIf{it.parentFile==offlineDirectory()&&it.name.matches(AUDIO_FILE_NAME)}
+        file.takeIf{it.parentFile==directory&&it.name.matches(AUDIO_FILE_NAME)}
     }.getOrNull()
 
     private fun validateStreamUri(uri: Uri, expectedDesktopUrl: String): Uri {

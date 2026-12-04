@@ -522,6 +522,7 @@ class PlaybackService : MediaSessionService() {
 
     companion object {
         @Volatile private var activeSignalService: PlaybackService? = null
+        internal fun isRunning(): Boolean = activeSignalService != null
         internal fun audioPath(track: Track): MobileSignalView? = activeSignalService?.audioPathFor(track)
 
         const val METRICS_PREFS = "cobre-stream-metrics"

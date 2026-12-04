@@ -509,9 +509,9 @@ private fun PlayerAction(icon: ImageVector, label: String, description: String, 
 internal fun Cover(track: Track?, modifier: Modifier = Modifier, pixels: Int = 720) {
     val loader = LocalMobileCoverLoader.current
     val request = coverRequest(track, pixels)
-    var bitmap by remember(loader, request) { mutableStateOf(request?.let(loader::cached)) }
+    var bitmap by remember(loader, request) { mutableStateOf(request?.let { loader.cached(it) ?: loader.preview(it) }) }
     LaunchedEffect(loader, request) {
-        if (bitmap == null && request != null) bitmap = loader.load(request)
+        if (request != null) (loader.cached(request) ?: loader.load(request))?.let { bitmap = it }
     }
     val image = remember(bitmap) { bitmap?.asImageBitmap() }
     Box(modifier.background(CardBg), contentAlignment = Alignment.Center) {

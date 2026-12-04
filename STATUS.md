@@ -1,5 +1,11 @@
 # Cobre Mobile — status
 
+## 0.73.0 — Abertura e navegação mais rápidas
+
+- Catálogo inicial com menos etapas de processamento. A manutenção do cache offline e a preparação da fila restaurada ficam fora do carregamento da biblioteca. Uma sessão já em execução se reconecta imediatamente.
+- A grade mantém as células visíveis ao abrir um álbum. A tela do último álbum pode ser reaberta sem ser montada de novo. Só a vista em uso é medida e exibida.
+- Medianas no emulador com 504 álbuns e 1.771 faixas, cinco aberturas a frio e quinze idas e voltas por versão. Até o primeiro álbum aparecer, 7,09 s na 0.72.0 e 7,17 s na 0.73.0. Para abrir o álbum, 387 ms e 295 ms. Para voltar, 296 ms e 239 ms.
+
 ## 0.72.0 — Biblioteca e player mais fluidos
 
 - Carregamento de capas com cache em memória limitado e filas separadas para arquivos do aparelho e capas do Desktop.

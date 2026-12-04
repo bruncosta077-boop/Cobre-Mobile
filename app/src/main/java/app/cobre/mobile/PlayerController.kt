@@ -14,6 +14,14 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -35,9 +43,13 @@ class PlayerController(context: Context) {
     private val mutablePosition = MutableStateFlow(0L)
     val position: StateFlow<Long> = mutablePosition.asStateFlow()
     private var controller: MediaController? = null
+    private var connecting = false
     private var queue: List<Track> = emptyList()
     private data class PendingPlay(val tracks: List<Track>, val index: Int, val inOrder: Boolean, val positionMs: Long)
     private var pendingPlay: PendingPlay? = null
+    private var pendingAdditions: List<Track> = emptyList()
+    private val restoreScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var restoreJob: Job? = null
     private val playbackPrefs = appContext.getSharedPreferences("cobre-playback-state", Context.MODE_PRIVATE)
     private var restoring = false
     private var lastSavedPositionMs = -SAVE_POSITION_INTERVAL_MS
@@ -49,17 +61,27 @@ class PlayerController(context: Context) {
                 checkTimeline = events.contains(Player.EVENT_TIMELINE_CHANGED))
     }
 
-    init {
+    internal fun connect() {
+        if (controller != null || connecting || !restoreScope.isActive) return
+        connecting = true
         val token = SessionToken(appContext, ComponentName(appContext, PlaybackService::class.java))
         val future = MediaController.Builder(appContext, token).buildAsync()
         future.addListener({
+            connecting = false
             runCatching { future.get() }.onSuccess { mediaController ->
+                if (!restoreScope.isActive) {
+                    mediaController.release()
+                    return@onSuccess
+                }
                 controller = mediaController
                 mediaController.addListener(listener)
                 pendingPlay?.let { (tracks, index, inOrder, positionMs) -> startPlayback(tracks, index, inOrder, positionMs) }
                 pendingPlay = null
                 if (mediaController.mediaItemCount == 0) restoreQueue(mediaController)
-                else sync(mediaController)
+                else {
+                    sync(mediaController)
+                    appendPendingTracks()
+                }
             }
         }, ContextCompat.getMainExecutor(appContext))
     }
@@ -76,6 +98,7 @@ class PlayerController(context: Context) {
     private fun applyQueue(tracks: List<Track>, index: Int, positionMs: Long = 0) {
         if (tracks.isEmpty()) return
         val player = controller ?: return
+        restoreJob?.cancel()
         queue = tracks.toList()
         restoring = true
         player.setMediaItems(queue.map(::mediaItem), index.coerceIn(0, queue.lastIndex), positionMs.coerceAtLeast(0))
@@ -152,17 +175,32 @@ class PlayerController(context: Context) {
     }
 
     private fun restoreQueue(player: MediaController) {
-        val saved = readSavedQueue() ?: return
-        if (saved.tracks.isEmpty()) return
-        restoring = true
-        queue = saved.tracks
-        player.shuffleModeEnabled = saved.shuffleEnabled
-        player.repeatMode = saved.repeatMode
-        player.setMediaItems(queue.map(::mediaItem), saved.currentIndex.coerceIn(0, queue.lastIndex), saved.positionMs)
-        // Keep the restored queue paused. Playback starts only after the user presses Play.
-        player.pause()
-        restoring = false
-        sync(player, forceSave = true)
+        restoreJob = restoreScope.launch {
+            val restored = withContext(Dispatchers.IO) {
+                val snapshot = readSavedQueue() ?: return@withContext null
+                snapshot to snapshot.tracks.map(::mediaItem)
+            }
+            if (controller !== player) return@launch
+            if (restored != null && player.mediaItemCount == 0) {
+                val (saved, items) = restored
+                restoring = true
+                try {
+                    queue = saved.tracks
+                    player.shuffleModeEnabled = saved.shuffleEnabled
+                    player.repeatMode = saved.repeatMode
+                    player.setMediaItems(items, saved.currentIndex, saved.positionMs)
+                    player.pause()
+                    lastSavedOptions = QueueOptions(saved.currentIndex, saved.shuffleEnabled, saved.repeatMode)
+                    lastSavedTracks = queue
+                    lastSavedPositionMs = saved.positionMs
+                } finally {
+                    restoring = false
+                }
+                sync(player)
+            }
+            restoreJob = null
+            appendPendingTracks()
+        }
     }
 
     private fun readSavedQueue(): SavedPlayback? = runCatching {
@@ -239,9 +277,11 @@ class PlayerController(context: Context) {
 
     private fun startPlayback(tracks: List<Track>, index: Int, inOrder: Boolean, positionMs: Long = 0L) {
         if (tracks.isEmpty()) return
+        pendingAdditions = emptyList()
         val player = controller
         if (player == null) {
             pendingPlay = PendingPlay(tracks.toList(), index, inOrder, positionMs)
+            connect()
             return
         }
         if (inOrder) player.shuffleModeEnabled = false
@@ -266,13 +306,29 @@ class PlayerController(context: Context) {
 
     fun addToQueue(tracks: List<Track>) {
         if (tracks.isEmpty()) return
-        val p = controller ?: return
+        val p = controller
+        if (p == null) {
+            val pending = pendingPlay
+            if (pending != null) pendingPlay = pending.copy(tracks = pending.tracks + tracks)
+            else pendingAdditions = pendingAdditions + tracks
+            connect()
+            return
+        }
+        if (p.mediaItemCount == 0 && restoreJob?.isActive == true) {
+            pendingAdditions = pendingAdditions + tracks
+            return
+        }
         if (p.mediaItemCount == 0) applyQueue(tracks, 0)
         else {
             queue = queue + tracks
             p.addMediaItems(tracks.map(::mediaItem))
             sync(p, forceSave = true)
         }
+    }
+    private fun appendPendingTracks() {
+        val tracks = pendingAdditions
+        pendingAdditions = emptyList()
+        addToQueue(tracks)
     }
     fun removeFromQueue(index: Int) {
         val p = controller ?: return
@@ -283,7 +339,13 @@ class PlayerController(context: Context) {
         if (from !in queue.indices || to !in queue.indices || from == to) return
         queue = queue.toMutableList().also { it.add(to, it.removeAt(from)) }; p.moveMediaItem(from, to); sync(p, forceSave = true)
     }
-    fun clearQueue() { queue = emptyList(); controller?.clearMediaItems(); controller?.let { sync(it, forceSave = true) } }
+    fun clearQueue() {
+        restoreJob?.cancel()
+        pendingPlay = null
+        pendingAdditions = emptyList()
+        queue = emptyList()
+        controller?.let { it.clearMediaItems(); sync(it, forceSave = true) }
+    }
     fun pause() { controller?.pause() }
 
     fun toggle() { controller?.let {
@@ -360,7 +422,12 @@ class PlayerController(context: Context) {
     }
     fun toggleShuffle() { controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled; sync(it, forceSave = true) } }
     fun cycleRepeat() { controller?.let { it.repeatMode = when (it.repeatMode) { Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL; Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE; else -> Player.REPEAT_MODE_OFF }; sync(it, forceSave = true) } }
-    fun release() { controller?.removeListener(listener); controller?.release(); controller = null }
+    fun release() {
+        restoreScope.cancel()
+        controller?.removeListener(listener)
+        controller?.release()
+        controller = null
+    }
 
     private data class SavedPlayback(
         val tracks: List<Track>, val currentIndex: Int, val positionMs: Long,
