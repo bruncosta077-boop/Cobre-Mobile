@@ -1,5 +1,9 @@
 # Cobre Mobile — status
 
+## 0.70.0 — Player em paisagem
+
+- Layout de tela cheia específico para a horizontal, com arte e informações lado a lado e controles fixos. Letras sincronizadas aparecem ao lado da capa quando disponíveis.
+
 ## 0.69.0 — Backup portátil da coleção
 
 - Restaura playlists, favoritos, recentes e seleções offline. Novos downloads usam a autorização do Desktop vinculada à mesma conta e biblioteca.

@@ -77,6 +77,31 @@ internal fun lyricRole(index: Int, active: Int): LyricRole = when {
 
 private const val USER_SCROLL_PAUSE_MS = 4_000L
 
+@Composable
+internal fun rememberFollowingLyrics(trackKey: String?, lyrics: TrackLyrics?, active: Int): androidx.compose.foundation.lazy.LazyListState {
+    val listState = rememberLazyListState()
+    val animate = animationsEnabled()
+    var userScrollAt by remember(trackKey) { mutableLongStateOf(0L) }
+    var autoScrolling by remember { mutableStateOf(false) }
+    LaunchedEffect(listState, trackKey) {
+        snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
+            if (scrolling && !autoScrolling) userScrollAt = SystemClock.elapsedRealtime()
+        }
+    }
+    LaunchedEffect(trackKey, lyrics, active) {
+        if (lyrics == null || lyrics.lines.isEmpty()) return@LaunchedEffect
+        if (SystemClock.elapsedRealtime() - userScrollAt < USER_SCROLL_PAUSE_MS && userScrollAt > 0) return@LaunchedEffect
+        autoScrolling = true
+        try {
+            val index = active.coerceAtLeast(0)
+            if (animate && index > 0) listState.animateScrollToItem(index) else listState.scrollToItem(index)
+        } finally {
+            autoScrolling = false
+        }
+    }
+    return listState
+}
+
 /** Tela cheia da letra: acompanha a música, toque numa linha sincronizada para pular até ela. */
 @Composable internal fun LyricsScreen(
     track: Track?,
@@ -97,20 +122,7 @@ private const val USER_SCROLL_PAUSE_MS = 4_000L
     val animate = animationsEnabled()
     val synced = lyrics?.synchronized == true
     val active = if (synced) lyrics!!.activeLine(positionMs) else -1
-    val listState = rememberLazyListState()
-    var userScrollAt by remember { mutableLongStateOf(0L) }
-    var autoScrolling by remember { mutableStateOf(false) }
-    LaunchedEffect(listState) {
-        snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
-            if (scrolling && !autoScrolling) userScrollAt = SystemClock.elapsedRealtime()
-        }
-    }
-    LaunchedEffect(active, lyrics) {
-        if (!synced || active < 0) return@LaunchedEffect
-        if (SystemClock.elapsedRealtime() - userScrollAt < USER_SCROLL_PAUSE_MS) return@LaunchedEffect
-        autoScrolling = true
-        try { if (animate) listState.animateScrollToItem(active) else listState.scrollToItem(active) } finally { autoScrolling = false }
-    }
+    val listState = rememberFollowingLyrics(track?.uri?.toString(), lyrics, active)
     Box(
         Modifier.fillMaxSize()
             .drawBehind {

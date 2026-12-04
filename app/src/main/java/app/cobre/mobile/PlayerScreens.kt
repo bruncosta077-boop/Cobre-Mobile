@@ -195,6 +195,16 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
     }
 }
 
+@Composable
+private fun PlayerAction(icon: ImageVector, label: String, description: String, active: Boolean, accent: Color,
+                         compact: Boolean, onClick: () -> Unit) {
+    if (compact) {
+        IconButton(onClick = onClick) {
+            Icon(icon, description, tint = if (active) accent else CobreColors.Pedra, modifier = Modifier.size(21.dp))
+        }
+    } else PlayerTrayItem(icon, label, description, active, accent, onClick)
+}
+
 /** Aleatório/repetir: ativo fica no destaque com um ponto embaixo, como no Desktop. */
 @Composable private fun ModeToggle(icon:ImageVector,description:String,active:Boolean,accent:Color,onClick:()->Unit){
     Box(Modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel=description,onClick=onClick),contentAlignment=Alignment.Center){
@@ -219,147 +229,236 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
     val remoteCover=current?.let(coverSourceRepository::coverUri)
     val artworkRevision by CoverArtworkEvents.revision.collectAsState()
     val defaultAccent=MaterialTheme.colorScheme.primary
-    val albumAccent by produceState(defaultAccent,current?.uri,dynamicAlbumColors,remoteCover,grantToken,artworkRevision){
+    val coverAccent by produceState(defaultAccent,current?.uri,dynamicAlbumColors,remoteCover,grantToken,artworkRevision){
         value=if(dynamicAlbumColors&&current!=null) artworkRepository.dominantColor(current,remoteCover,grantToken)?.let(::Color)?:defaultAccent else defaultAccent
     }
+    val albumAccent = remember(coverAccent) { legiblePlayerAccent(coverAccent) }
     val ink=Color(onAccentInk(albumAccent.toArgb()))
-    // A tela da letra continua aberta ao trocar de faixa; só o conteúdo da letra é por faixa.
-    var showLyrics by remember{mutableStateOf(false)};var scrubMs by remember{mutableStateOf<Long?>(null)};var lyricsRequested by remember(current?.uri){mutableStateOf(false)};var lyricsLoading by remember(current?.uri){mutableStateOf(false)};var lyrics by remember(current?.uri){mutableStateOf<TrackLyrics?>(null)}
-    val lyricsRepo=remember{LyricsRepository(context)};val lyricScope=rememberCoroutineScope()
-    fun requestLyrics(){
-        showLyrics=true
-        val track=current?:return
-        if(!lyricsRequested){lyricsRequested=true;lyricsLoading=true;lyricScope.launch{lyrics=runCatching{lyricsRepo.load(track)}.getOrNull();lyricsLoading=false}}
-    }
-    LaunchedEffect(current?.uri,showLyrics){if(showLyrics)requestLyrics()}
+    var showLyrics by remember { mutableStateOf(false) }
+    var landscapeLyrics by remember { mutableStateOf(true) }
+    var scrubMs by remember(current?.uri) { mutableStateOf<Long?>(null) }
+    var loadedLyrics by remember(current?.uri) { mutableStateOf(false) }
+    var lyrics by remember(current?.uri) { mutableStateOf<TrackLyrics?>(null) }
+    val lyricsRepo = remember { LyricsRepository(context) }
+    val lyricScope = rememberCoroutineScope()
     val desktopRepository=remember{DesktopLibraryRepository()}
     val desktopTrackId=current?.let{desktopRepository.desktopTrackIdForRemotePlayback(it,desktopOrigin)}
     val showDesktopButton = hasDesktopGrant && desktopOrigin.isNotBlank()
     val preparation by AudioPreparationStatus.state.collectAsState()
     val source=if(current?.uri?.path?.startsWith("/v1/tracks/")==true||current?.uri?.path?.startsWith("/stream/")==true)"COMPUTADOR · REDE LOCAL" else "BIBLIOTECA DO CELULAR"
-    val glowCenter=if(dynamicAlbumColors)albumAccent.copy(alpha=.24f).compositeOver(CobreColors.Carvao) else Color(0xFF3A1D0E)
+    val glowCenter=if(dynamicAlbumColors)coverAccent.copy(alpha=.24f).compositeOver(CobreColors.Carvao) else Color(0xFF3A1D0E)
     val playPress=remember{MutableInteractionSource()}
     val pressed by playPress.collectIsPressedAsState()
     val playScale by animateFloatAsState(if(pressed).96f else 1f,tween(T_FAST),label="play")
     val isFavorite=current?.let(collections::isFavorite)==true
-    Box(Modifier.fillMaxSize().drawBehind{
-        drawRect(CobreColors.Carvao)
-        drawRect(Brush.radialGradient(0f to glowCenter,.55f to Color(0xFF1A1512),1f to CobreColors.Carvao,center=Offset(size.width*.5f,size.height*.3f),radius=size.width*.9f))
-    }.navigationBarsPadding()){
-        // Com a letra aberta o player não é composto: o vinil para de animar e o TalkBack não alcança controles escondidos.
-        if(!showLyrics)Column(Modifier.fillMaxSize()){
-            Row(Modifier.fillMaxWidth().height(58.dp).swipePlayer(down = true, action = onClose).padding(horizontal=10.dp),verticalAlignment=Alignment.CenterVertically){
+    BoxWithConstraints(
+        Modifier.fillMaxSize().drawBehind {
+            drawRect(CobreColors.Carvao)
+            val wide = size.width > size.height
+            drawRect(Brush.radialGradient(
+                0f to glowCenter, .55f to Color(0xFF1A1512), 1f to CobreColors.Carvao,
+                center = Offset(size.width * if (wide) .28f else .5f, size.height * .3f),
+                radius = size.width * if (wide) .70f else .9f,
+            ))
+        }.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)),
+    ) {
+        val landscape = maxWidth > maxHeight && maxWidth >= 490.dp
+        val wantsLyrics = if (landscape) landscapeLyrics else showLyrics
+        LaunchedEffect(current?.uri, wantsLyrics) {
+            if (current != null && wantsLyrics && !loadedLyrics) {
+                lyrics = lyricsRepo.load(current)
+                loadedLyrics = true
+            }
+        }
+        val toggleLyrics = {
+            if (landscape) landscapeLyrics = !landscapeLyrics else showLyrics = true
+        }
+        val actionButtons: @Composable (Boolean) -> Unit = { compact ->
+            PlayerAction(Icons.Default.MusicNote, "Letra", if (compact && wantsLyrics) "Ocultar letra" else "Abrir letra",
+                compact && wantsLyrics, albumAccent, compact, toggleLyrics)
+            PlayerAction(Icons.Default.Album,"Vinil",if(vinylEnabled)"Mostrar capa do álbum" else "Mostrar vinil",vinylEnabled,albumAccent,compact){onVinylToggle(!vinylEnabled)}
+            Box{
+                PlayerAction(Icons.Default.MoreHoriz,"Mais","Mais ações da faixa",false,albumAccent,compact){moreActionsExpanded=true}
+                DropdownMenu(expanded=moreActionsExpanded,onDismissRequest={moreActionsExpanded=false}){
+                    current?.let{track->
+                        DropdownMenuItem(text={Text("Caminho do áudio")},leadingIcon={Icon(Icons.Default.Equalizer,null)},
+                            onClick={moreActionsExpanded=false;showAudioPath=true})
+                        DropdownMenuItem(text={Text("Adicionar à playlist")},leadingIcon={Icon(Icons.Default.PlaylistAdd,null)},onClick={moreActionsExpanded=false;showPlaylistDialog=true})
+                        DropdownMenuItem(text={Text("Buscar ou trocar capa")},leadingIcon={Icon(Icons.Default.Edit,null)},onClick={moreActionsExpanded=false;onChangeCover(track)})
+                    }
+                    currentAlbum?.let{item->DropdownMenuItem(text={Text("Créditos e encarte")},leadingIcon={Icon(Icons.Default.Info,null)},onClick={moreActionsExpanded=false;onAlbumInfo(item)})}
+                    DropdownMenuItem(text={Text(if(showSpectrum)"Ocultar espectro de áudio" else "Mostrar espectro de áudio")},leadingIcon={Icon(Icons.Default.Equalizer,null)},onClick={moreActionsExpanded=false;showSpectrum=!showSpectrum})
+                    DropdownMenuItem(text={Text(if(progressStyle==ProgressStyle.Line)"Barra: onda do áudio" else "Barra: linha")},leadingIcon={Icon(Icons.Default.GraphicEq,null)},onClick={moreActionsExpanded=false;onProgressStyle(if(progressStyle==ProgressStyle.Line)ProgressStyle.Audio else ProgressStyle.Line)})
+                    if(current?.uri?.scheme=="content")DropdownMenuItem(text={Text("Compartilhar arquivo de áudio")},leadingIcon={Icon(Icons.Default.Share,null)},onClick={
+                        moreActionsExpanded=false
+                        runCatching{Intent(Intent.ACTION_SEND).apply{type="audio/*";putExtra(Intent.EXTRA_STREAM,current.uri);addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)}.let{context.startActivity(Intent.createChooser(it,"Compartilhar faixa"))}}
+                            .onFailure{Toast.makeText(context,"Não foi possível compartilhar este arquivo.",Toast.LENGTH_SHORT).show()}
+                    })
+                }
+            }
+        }
+        val titleBar: @Composable (Boolean) -> Unit = { compact ->
+            Row(Modifier.fillMaxWidth().height(if (compact) 48.dp else 58.dp).swipePlayer(down = true, action = onClose).padding(horizontal=10.dp),verticalAlignment=Alignment.CenterVertically){
                 IconButton(onClick=onClose){Icon(Icons.Default.KeyboardArrowDown,"Minimizar player",tint=CobreColors.Creme)}
-                if (showDesktopButton) Spacer(Modifier.width(48.dp))
-                Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally){
-                    Text("TOCANDO AGORA",color=CobreColors.Brilho,fontFamily=CobreMono,fontWeight=FontWeight.Medium,fontSize=10.sp,letterSpacing=.16.em)
-                    Text(source,color=CobreColors.Pedra,fontFamily=CobreMono,fontWeight=FontWeight.Medium,fontSize=10.sp,letterSpacing=.06.em,
+                if (!compact && showDesktopButton) Spacer(Modifier.width(48.dp))
+                Column(Modifier.weight(1f),horizontalAlignment=if (compact) Alignment.Start else Alignment.CenterHorizontally){
+                    Text("TOCANDO AGORA",color=CobreColors.Brilho,fontFamily=CobreMono,fontWeight=FontWeight.Medium,fontSize=10.sp,lineHeight=1.3.em,letterSpacing=.16.em)
+                    Text(source,color=CobreColors.Pedra,fontFamily=CobreMono,fontWeight=FontWeight.Medium,fontSize=10.sp,lineHeight=1.3.em,letterSpacing=.06.em,
                         maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.padding(top=2.dp))
                 }
                 if (showDesktopButton) DesktopRemoteEntry(
                     desktopAccount, desktopOrigin, Modifier.size(48.dp), accent = albumAccent,
                     trackId = desktopTrackId, onTrackSent = onTrackSentToDesktop, iconOnly = true,
                 )
+                if (compact) actionButtons(true)
                 IconButton(onClick=onQueue){Icon(Icons.Default.QueueMusic,"Abrir fila",tint=albumAccent)}
             }
-            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),horizontalAlignment=Alignment.CenterHorizontally){
-                Spacer(Modifier.height(14.dp))
-                ArtStage(current,s.playing,vinylEnabled,albumAccent,Modifier.fillMaxWidth(.84f).widthIn(max=300.dp))
-                Row(Modifier.fillMaxWidth().padding(start=26.dp,end=16.dp,top=22.dp),verticalAlignment=Alignment.Bottom){
-                    Column(Modifier.weight(1f)){
-                        Text(s.title.ifBlank{"Reproduzindo"},color=CobreColors.Creme,fontFamily=CobreDisplay,fontWeight=FontWeight.ExtraBold,fontSize=23.sp,lineHeight=1.08.em,letterSpacing=(-0.03).em,maxLines=1,overflow=TextOverflow.Ellipsis)
-                        Text(buildString{append(s.artist.ifBlank{"Artista desconhecido"});current?.album?.takeIf{it.isNotBlank()}?.let{append(" · ").append(it)};if((current?.year?:0)>0)append(" · ${current?.year}")},color=CobreColors.Pedra,fontSize=15.sp,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.padding(top=3.dp))
-                        if(s.formatLabel.isNotBlank()){
-                            val codec=s.formatLabel.substringBefore(" · ")
-                            val details=s.formatLabel.substringAfter(" · ","")
-                            Row(Modifier.padding(top=8.dp).clip(RoundedCornerShape(5.dp))
-                                .clickable(enabled=current!=null,onClickLabel="Caminho do áudio"){showAudioPath=true},
-                                verticalAlignment=Alignment.CenterVertically){
-                                Text(codec,color=CobreColors.Creme,fontFamily=CobreMono,fontWeight=FontWeight.Medium,fontSize=10.sp,modifier=Modifier.border(1.dp,CobreColors.Trilho,RoundedCornerShape(5.dp)).padding(horizontal=6.dp,vertical=2.dp))
-                                if(details.isNotBlank())Text(details,color=CobreColors.Pedra,fontFamily=CobreMono,fontWeight=FontWeight.Medium,fontSize=10.5.sp,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.padding(start=8.dp))
-                            }
+        }
+        val trackInfo: @Composable (Boolean) -> Unit = { compact ->
+            Row(Modifier.fillMaxWidth().then(if (compact) Modifier else Modifier.padding(start=26.dp,end=16.dp,top=22.dp)),verticalAlignment=Alignment.Bottom){
+                Column(Modifier.weight(1f)){
+                    Text(s.title.ifBlank{"Reproduzindo"},color=CobreColors.Creme,fontFamily=CobreDisplay,fontWeight=FontWeight.ExtraBold,fontSize=if (compact) 27.sp else 23.sp,lineHeight=1.08.em,letterSpacing=(-0.03).em,maxLines=1,overflow=TextOverflow.Ellipsis)
+                    Text(buildString{append(s.artist.ifBlank{"Artista desconhecido"});current?.album?.takeIf{it.isNotBlank()}?.let{append(" · ").append(it)};if((current?.year?:0)>0)append(" · ${current?.year}")},color=CobreColors.Pedra,fontSize=if (compact) 13.sp else 15.sp,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.padding(top=3.dp))
+                    if(s.formatLabel.isNotBlank()){
+                        val codec=s.formatLabel.substringBefore(" · ")
+                        val details=s.formatLabel.substringAfter(" · ","")
+                        Row(Modifier.padding(top=if (compact) 4.dp else 8.dp).clip(RoundedCornerShape(5.dp))
+                            .clickable(enabled=current!=null,onClickLabel="Caminho do áudio"){showAudioPath=true},
+                            verticalAlignment=Alignment.CenterVertically){
+                            Text(codec,color=CobreColors.Creme,fontFamily=CobreMono,fontWeight=FontWeight.Medium,fontSize=10.sp,modifier=Modifier.border(1.dp,CobreColors.Trilho,RoundedCornerShape(5.dp)).padding(horizontal=6.dp,vertical=2.dp))
+                            if(details.isNotBlank())Text(details,color=CobreColors.Pedra,fontFamily=CobreMono,fontWeight=FontWeight.Medium,fontSize=10.5.sp,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.padding(start=8.dp))
                         }
                     }
-                    if(current!=null)IconButton(onClick={lyricScope.launch{collections.toggleFavorite(current)}},modifier=Modifier.size(48.dp)){
-                        Icon(if(isFavorite)Icons.Default.Favorite else Icons.Default.FavoriteBorder,if(isFavorite)"Remover dos favoritos" else "Adicionar aos favoritos",tint=albumAccent,modifier=Modifier.size(22.dp))
-                    }
                 }
-                ProgressBar(progressStyle,current,s.positionMs,s.durationMs,s.playing,albumAccent,modifier=Modifier.padding(start=18.dp,end=18.dp,top=16.dp),onScrub={scrubMs=it},onSeek=player::seekTo)
-                val shownMs=scrubMs?:s.positionMs
-                Row(Modifier.fillMaxWidth().padding(horizontal=24.dp),horizontalArrangement=Arrangement.SpaceBetween){
-                    Text(time(shownMs),color=CobreColors.Pedra,fontFamily=CobreMono,fontSize=11.sp)
-                    Text("-${time((s.durationMs-shownMs).coerceAtLeast(0))}",color=CobreColors.Pedra,fontFamily=CobreMono,fontSize=11.sp)
+                if(current!=null)IconButton(onClick={lyricScope.launch{collections.toggleFavorite(current)}},modifier=Modifier.size(48.dp)){
+                    Icon(if(isFavorite)Icons.Default.Favorite else Icons.Default.FavoriteBorder,if(isFavorite)"Remover dos favoritos" else "Adicionar aos favoritos",tint=albumAccent,modifier=Modifier.size(22.dp))
                 }
-                Row(Modifier.fillMaxWidth().padding(top=10.dp),horizontalArrangement=Arrangement.Center,verticalAlignment=Alignment.CenterVertically){
-                    ModeToggle(Icons.Default.Shuffle,if(s.shuffleEnabled)"Desativar aleatório" else "Ativar aleatório",s.shuffleEnabled,albumAccent,player::toggleShuffle)
-                    Spacer(Modifier.width(6.dp))
-                    IconButton(onClick=player::previous,modifier=Modifier.size(52.dp)){Icon(Icons.Default.SkipPrevious,"Anterior",tint=CobreColors.Creme,modifier=Modifier.size(30.dp))}
-                    Spacer(Modifier.width(10.dp))
-                    Box(
-                        Modifier.size(72.dp).graphicsLayer{scaleX=playScale;scaleY=playScale}
-                            .shadow(14.dp,CircleShape,ambientColor=albumAccent,spotColor=albumAccent)
-                            .clip(CircleShape).background(albumAccent).sheen().border(1.dp,Color.White.copy(alpha=.15f),CircleShape)
-                            .clickable(interactionSource=playPress,indication=null,onClick=player::toggle),
-                        contentAlignment=Alignment.Center,
-                    ){Icon(if(s.playing)Icons.Default.Pause else Icons.Default.PlayArrow,if(s.playing)"Pausar" else "Reproduzir",tint=ink,modifier=Modifier.size(30.dp))}
-                    Spacer(Modifier.width(10.dp))
-                    IconButton(onClick=player::next,modifier=Modifier.size(52.dp)){Icon(Icons.Default.SkipNext,"Próxima",tint=CobreColors.Creme,modifier=Modifier.size(30.dp))}
-                    Spacer(Modifier.width(6.dp))
-                    val repeatOne=s.repeatMode==androidx.media3.common.Player.REPEAT_MODE_ONE
-                    ModeToggle(if(repeatOne)Icons.Default.RepeatOne else Icons.Default.Repeat,when(s.repeatMode){androidx.media3.common.Player.REPEAT_MODE_ONE->"Repetir faixa";androidx.media3.common.Player.REPEAT_MODE_ALL->"Repetir fila";else->"Repetir desligado"},s.repeatMode!=androidx.media3.common.Player.REPEAT_MODE_OFF,albumAccent,player::cycleRepeat)
-                }
-                Row(Modifier.fillMaxWidth().padding(start=28.dp,end=28.dp,top=12.dp),verticalAlignment=Alignment.CenterVertically){
-                    Icon(Icons.Default.VolumeDown,"Volume",tint=CobreColors.Pedra,modifier=Modifier.size(18.dp))
-                    MinimalPlayerSlider(value=volume,valueRange=0f..1f,color=albumAccent,modifier=Modifier.weight(1f).padding(horizontal=10.dp),onValueChange={volume=it;audio.setStreamVolume(AudioManager.STREAM_MUSIC,(it*maxVolume).toInt().coerceIn(0,maxVolume),0)})
-                    Text("${(volume*100).toInt()}%",color=CobreColors.Pedra,fontFamily=CobreMono,fontSize=11.sp,modifier=Modifier.width(38.dp),textAlign=TextAlign.End)
-                }
-                if (s.buffering && preparation != null) {
-                    val processed = preparation?.processedMs ?: 0L
-                    val progress = if (s.durationMs > 0 && processed > 0) (processed.toFloat() / s.durationMs).coerceIn(0f, .99f) else null
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 25.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(when {
-                                progress != null -> "Preparando áudio · ${(progress * 100).toInt()}%"
-                                processed > 0 -> "Preparando áudio · ${processed / 1000} s convertidos"
-                                else -> "Preparando áudio…"
-                            }, color = CobreColors.Pedra, style = MaterialTheme.typography.labelSmall)
-                            if (progress != null) androidx.compose.material3.LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
-                            else androidx.compose.material3.LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                        }
-                        TextButton(onClick = player::cancelPreparation) { Text("Cancelar") }
-                    }
-                } else if (s.playbackError != null) {
-                    Text(s.playbackError, color = CobreColors.Pedra, style = MaterialTheme.typography.labelSmall)
-                    TextButton(onClick = player::toggle) { Text("Tentar reproduzir novamente") }
-                }
-                if(showSpectrum)AudioSpectrumVisualizer(s.playing)
-                Spacer(Modifier.height(8.dp))
             }
-            Row(Modifier.fillMaxWidth().padding(horizontal=14.dp,vertical=6.dp),horizontalArrangement=Arrangement.SpaceAround,verticalAlignment=Alignment.CenterVertically){
-                PlayerTrayItem(Icons.Default.MusicNote,"Letra","Abrir letra",false,albumAccent,::requestLyrics)
-                PlayerTrayItem(Icons.Default.Album,"Vinil",if(vinylEnabled)"Mostrar capa do álbum" else "Mostrar vinil",vinylEnabled,albumAccent){onVinylToggle(!vinylEnabled)}
-                Box{
-                    PlayerTrayItem(Icons.Default.MoreHoriz,"Mais","Mais ações da faixa",false,albumAccent){moreActionsExpanded=true}
-                    DropdownMenu(expanded=moreActionsExpanded,onDismissRequest={moreActionsExpanded=false}){
-                        current?.let{track->
-                            DropdownMenuItem(text={Text("Caminho do áudio")},leadingIcon={Icon(Icons.Default.Equalizer,null)},
-                                onClick={moreActionsExpanded=false;showAudioPath=true})
-                            DropdownMenuItem(text={Text("Adicionar à playlist")},leadingIcon={Icon(Icons.Default.PlaylistAdd,null)},onClick={moreActionsExpanded=false;showPlaylistDialog=true})
-                            DropdownMenuItem(text={Text("Buscar ou trocar capa")},leadingIcon={Icon(Icons.Default.Edit,null)},onClick={moreActionsExpanded=false;onChangeCover(track)})
-                        }
-                        currentAlbum?.let{item->DropdownMenuItem(text={Text("Créditos e encarte")},leadingIcon={Icon(Icons.Default.Info,null)},onClick={moreActionsExpanded=false;onAlbumInfo(item)})}
-                        DropdownMenuItem(text={Text(if(showSpectrum)"Ocultar espectro de áudio" else "Mostrar espectro de áudio")},leadingIcon={Icon(Icons.Default.Equalizer,null)},onClick={moreActionsExpanded=false;showSpectrum=!showSpectrum})
-                        DropdownMenuItem(text={Text(if(progressStyle==ProgressStyle.Line)"Barra: onda do áudio" else "Barra: linha")},leadingIcon={Icon(Icons.Default.GraphicEq,null)},onClick={moreActionsExpanded=false;onProgressStyle(if(progressStyle==ProgressStyle.Line)ProgressStyle.Audio else ProgressStyle.Line)})
-                        if(current?.uri?.scheme=="content")DropdownMenuItem(text={Text("Compartilhar arquivo de áudio")},leadingIcon={Icon(Icons.Default.Share,null)},onClick={
-                            moreActionsExpanded=false
-                            runCatching{Intent(Intent.ACTION_SEND).apply{type="audio/*";putExtra(Intent.EXTRA_STREAM,current.uri);addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)}.let{context.startActivity(Intent.createChooser(it,"Compartilhar faixa"))}}
-                                .onFailure{Toast.makeText(context,"Não foi possível compartilhar este arquivo.",Toast.LENGTH_SHORT).show()}
-                        })
-                    }
+
+        }
+        val timeline: @Composable (Boolean) -> Unit = { compact ->
+            Column(Modifier.fillMaxWidth().padding(horizontal = if (compact) 3.dp else 18.dp, vertical = if (compact) 0.dp else 2.dp)) {
+                ProgressBar(progressStyle, current, s.positionMs, s.durationMs, s.playing, albumAccent,
+                    compact = compact, modifier = Modifier.padding(top = if (compact) 0.dp else 14.dp),
+                    onScrub = { scrubMs = it }, onSeek = player::seekTo)
+                val shownMs = scrubMs ?: s.positionMs
+                Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(time(shownMs), color = CobreColors.Pedra, fontFamily = CobreMono, fontSize = 11.sp)
+                    Text("-" + time((s.durationMs - shownMs).coerceAtLeast(0)), color = CobreColors.Pedra,
+                        fontFamily = CobreMono, fontSize = 11.sp)
                 }
             }
         }
-        if(showLyrics)LyricsScreen(current,lyrics,lyricsLoading,s.positionMs,s.durationMs,s.playing,albumAccent,player::seekTo,player::previous,player::toggle,player::next,progressStyle,{showLyrics=false})
+        val transport: @Composable (Boolean) -> Unit = { compact ->
+            Row(if (compact) Modifier else Modifier.fillMaxWidth().padding(top=10.dp),horizontalArrangement=Arrangement.Center,verticalAlignment=Alignment.CenterVertically){
+                ModeToggle(Icons.Default.Shuffle,if(s.shuffleEnabled)"Desativar aleatório" else "Ativar aleatório",s.shuffleEnabled,albumAccent,player::toggleShuffle)
+                Spacer(Modifier.width(if (compact) 0.dp else 6.dp))
+                IconButton(onClick=player::previous,modifier=Modifier.size(if (compact) 48.dp else 52.dp)){Icon(Icons.Default.SkipPrevious,"Anterior",tint=CobreColors.Creme,modifier=Modifier.size(if (compact) 25.dp else 30.dp))}
+                Spacer(Modifier.width(if (compact) 1.dp else 10.dp))
+                Box(
+                    Modifier.size(if (compact) 50.dp else 72.dp).graphicsLayer{scaleX=playScale;scaleY=playScale}
+                        .shadow(if (compact) 6.dp else 14.dp,CircleShape,ambientColor=albumAccent,spotColor=albumAccent)
+                        .clip(CircleShape).background(albumAccent).sheen().border(1.dp,Color.White.copy(alpha=.15f),CircleShape)
+                        .clickable(interactionSource=playPress,indication=null,onClick=player::toggle),
+                    contentAlignment=Alignment.Center,
+                ){Icon(if(s.playing)Icons.Default.Pause else Icons.Default.PlayArrow,if(s.playing)"Pausar" else "Reproduzir",tint=ink,modifier=Modifier.size(if (compact) 25.dp else 30.dp))}
+                Spacer(Modifier.width(if (compact) 1.dp else 10.dp))
+                IconButton(onClick=player::next,modifier=Modifier.size(if (compact) 48.dp else 52.dp)){Icon(Icons.Default.SkipNext,"Próxima",tint=CobreColors.Creme,modifier=Modifier.size(if (compact) 25.dp else 30.dp))}
+                Spacer(Modifier.width(if (compact) 0.dp else 6.dp))
+                val repeatOne=s.repeatMode==androidx.media3.common.Player.REPEAT_MODE_ONE
+                ModeToggle(if(repeatOne)Icons.Default.RepeatOne else Icons.Default.Repeat,when(s.repeatMode){androidx.media3.common.Player.REPEAT_MODE_ONE->"Repetir faixa";androidx.media3.common.Player.REPEAT_MODE_ALL->"Repetir fila";else->"Repetir desligado"},s.repeatMode!=androidx.media3.common.Player.REPEAT_MODE_OFF,albumAccent,player::cycleRepeat)
+            }
+        }
+        val volumeControl: @Composable (Boolean) -> Unit = { compact ->
+            Row(Modifier.fillMaxWidth().padding(start=if (compact) 0.dp else 28.dp,end=if (compact) 0.dp else 28.dp,top=if (compact) 0.dp else 12.dp),verticalAlignment=Alignment.CenterVertically){
+                Icon(Icons.Default.VolumeDown,"Volume",tint=CobreColors.Pedra,modifier=Modifier.size(18.dp))
+                MinimalPlayerSlider(value=volume,valueRange=0f..1f,color=albumAccent,modifier=Modifier.weight(1f).padding(horizontal=if (compact) 7.dp else 10.dp),onValueChange={volume=it;audio.setStreamVolume(AudioManager.STREAM_MUSIC,(it*maxVolume).toInt().coerceIn(0,maxVolume),0)})
+                Text("${(volume*100).toInt()}%",color=CobreColors.Pedra,fontFamily=CobreMono,fontSize=11.sp,modifier=Modifier.width(if (compact) 33.dp else 38.dp),textAlign=TextAlign.End)
+            }
+        }
+        val playbackStatus: @Composable () -> Unit = {
+            if (s.buffering && preparation != null) {
+                val processed = preparation?.processedMs ?: 0L
+                val progress = if (s.durationMs > 0 && processed > 0) (processed.toFloat() / s.durationMs).coerceIn(0f, .99f) else null
+                Row(Modifier.fillMaxWidth().padding(horizontal = 25.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(when {
+                            progress != null -> "Preparando áudio · ${(progress * 100).toInt()}%"
+                            processed > 0 -> "Preparando áudio · ${processed / 1000} s convertidos"
+                            else -> "Preparando áudio…"
+                        }, color = CobreColors.Pedra, style = MaterialTheme.typography.labelSmall)
+                        if (progress != null) androidx.compose.material3.LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                        else androidx.compose.material3.LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+                    TextButton(onClick = player::cancelPreparation) { Text("Cancelar") }
+                }
+            } else if (s.playbackError != null) {
+                Text(s.playbackError, color = CobreColors.Pedra, style = MaterialTheme.typography.labelSmall)
+                TextButton(onClick = player::toggle) { Text("Tentar reproduzir novamente") }
+            }
+
+        }
+
+        when {
+            landscape -> {
+                val next = remember(s.queue, s.currentIndex, s.repeatMode, s.shuffleEnabled) {
+                    if (s.repeatMode == androidx.media3.common.Player.REPEAT_MODE_ONE) current
+                    else if (s.shuffleEnabled) null
+                    else s.queue.getOrNull(s.currentIndex + 1)
+                        ?: s.queue.firstOrNull().takeIf { s.repeatMode == androidx.media3.common.Player.REPEAT_MODE_ALL }
+                }
+                LandscapePlayer(
+                    titleBar = { titleBar(true) },
+                    artwork = { modifier -> ArtStage(current, s.playing, vinylEnabled, albumAccent, modifier) },
+                    trackInfo = { trackInfo(true) },
+                    sidePanel = {
+                        val currentLyrics = lyrics?.takeIf { it.lines.isNotEmpty() && !it.instrumental }
+                        when {
+                            s.playbackError != null || s.buffering && preparation != null ->
+                                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { playbackStatus() }
+                            showSpectrum ->
+                                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { AudioSpectrumVisualizer(s.playing) }
+                            wantsLyrics && currentLyrics != null ->
+                                LandscapeLyrics(current?.uri?.toString(), currentLyrics, s.positionMs, albumAccent, player::seekTo)
+                            else -> Column(Modifier.verticalScroll(rememberScrollState())) {
+                                LandscapeNextTrack(next)
+                                if (wantsLyrics && loadedLyrics && next == null) {
+                                    Text(if (lyrics?.instrumental == true) "Faixa instrumental" else "Letra indisponível",
+                                        color = CobreColors.Pedra, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    },
+                    timeline = { timeline(true) },
+                    transport = { transport(true) },
+                    volume = { volumeControl(true) },
+                )
+            }
+            showLyrics -> LyricsScreen(current, lyrics, !loadedLyrics, s.positionMs, s.durationMs,
+                s.playing, albumAccent, player::seekTo, player::previous, player::toggle,
+                player::next, progressStyle, { showLyrics = false })
+            else -> Column(Modifier.fillMaxSize()) {
+                titleBar(false)
+                Column(
+                    Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Spacer(Modifier.height(14.dp))
+                    ArtStage(current, s.playing, vinylEnabled, albumAccent, Modifier.fillMaxWidth(.84f).widthIn(max = 300.dp))
+                    trackInfo(false)
+                    timeline(false)
+                    transport(false)
+                    volumeControl(false)
+                    playbackStatus()
+                    if (showSpectrum) AudioSpectrumVisualizer(s.playing)
+                    Spacer(Modifier.height(8.dp))
+                }
+                Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceAround, verticalAlignment = Alignment.CenterVertically) {
+                    actionButtons(false)
+                }
+            }
+        }
     }
     if(showAudioPath&&current!=null)MobileAudioPathDialog(current){showAudioPath=false}
     if(showPlaylistDialog&&current!=null)AlertDialog(

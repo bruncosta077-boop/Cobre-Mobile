@@ -1,5 +1,11 @@
 # Histórico de versões — Cobre Mobile
 
+## 0.70.0 — Player em paisagem
+
+- Na horizontal, o player lembra a tela cheia do Desktop. A capa ou o vinil fica à esquerda, com a faixa e a letra à direita.
+- A barra fixa reúne progresso, reprodução e volume. Fila, letra, vinil e opções ficam nos ícones superiores.
+- Faixas sem letra mostram a próxima música quando a ordem da fila é conhecida. A rotação preserva a reprodução e a posição. Capas escuras recebem um destaque mais claro para manter a leitura.
+
 ## 0.69.0 — Backup portátil da coleção
 
 - **Ajustes → Backup** inclui playlists locais, favoritos, últimas faixas ouvidas e as seleções de **Manter offline** da biblioteca vinculada.

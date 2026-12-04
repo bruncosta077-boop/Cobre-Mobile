@@ -12,6 +12,8 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -87,6 +89,17 @@ private fun luminance(argb: Int): Double =
 private fun contrast(a: Int, b: Int): Double {
     val la = luminance(a); val lb = luminance(b)
     return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+}
+
+/** Mantém legíveis letras e controles quando a cor extraída da capa é escura. */
+internal fun legiblePlayerAccent(color: Color): Color {
+    val panel = CobreColors.Elevado.toArgb()
+    if (contrast(color.toArgb(), panel) >= 4.5) return color
+    for (step in 1..8) {
+        val candidate = lerp(color, CobreColors.Creme, step / 8f)
+        if (contrast(candidate.toArgb(), panel) >= 4.5) return candidate
+    }
+    return CobreColors.Creme
 }
 
 /** Cor do ícone sobre o destaque: carvão (regra do Desktop) salvo quando o creme lê melhor. */
