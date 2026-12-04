@@ -269,7 +269,7 @@ class DesktopLibraryRepository {
 
 }
 
-private fun Track.isDesktopTrack(): Boolean {
+internal fun Track.isDesktopTrack(): Boolean {
     val stream = sourceUri ?: uri
     return stream.scheme == "http" && (stream.path?.startsWith("/stream/") == true || stream.path?.startsWith("/v1/tracks/") == true)
 }

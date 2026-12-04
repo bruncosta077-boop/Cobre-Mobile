@@ -95,39 +95,6 @@ class CoverArtworkRepository(context: Context) {
         saveBytes(track, bytes)
     }
 
-    suspend fun dominantColor(track: Track, remoteCover: Uri?, grantToken: String?): Int? = withContext(Dispatchers.IO) {
-        val custom = coverFile(track)
-        val bitmap = runCatching {
-            when {
-                custom != null -> BitmapFactory.decodeFile(custom.absolutePath)
-                remoteCover != null -> {
-                    val connection = (URL(remoteCover.toString()).openConnection() as HttpURLConnection).apply {
-                        connectTimeout = 5_000; readTimeout = 7_000; instanceFollowRedirects = false
-                        if (remoteCover.path?.startsWith("/v1/") == true && !grantToken.isNullOrBlank()) setRequestProperty("Authorization", "Bearer $grantToken")
-                    }
-                    try { if (connection.responseCode == HttpURLConnection.HTTP_OK) connection.inputStream.use(BitmapFactory::decodeStream) else null }
-                    finally { connection.disconnect() }
-                }
-                else -> app.contentResolver.loadThumbnail(track.uri, android.util.Size(96, 96), null)
-            }
-        }.getOrNull() ?: return@withContext null
-        try {
-            val width = minOf(bitmap.width, 48); val height = minOf(bitmap.height, 48)
-            if (width <= 0 || height <= 0) return@withContext null
-            val pixels = IntArray(width * height)
-            bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
-            var red = 0.0; var green = 0.0; var blue = 0.0; var weight = 0.0
-            pixels.forEach { pixel ->
-                val r = android.graphics.Color.red(pixel); val g = android.graphics.Color.green(pixel); val b = android.graphics.Color.blue(pixel)
-                val max = maxOf(r, g, b); val min = minOf(r, g, b)
-                val saturation = (max - min).toDouble() / maxOf(1, max)
-                val w = .25 + saturation * 1.5 + max / 1_000.0
-                red += r * w; green += g * w; blue += b * w; weight += w
-            }
-            if (weight <= 0) null else android.graphics.Color.rgb((red / weight).toInt(), (green / weight).toInt(), (blue / weight).toInt())
-        } finally { bitmap.recycle() }
-    }
-
     suspend fun resetCover(track: Track) = withContext(Dispatchers.IO) {
         corrections.resetReviewCover(track)
         val key = albumKey(track.albumArtist.ifBlank { track.artist }, track.album)

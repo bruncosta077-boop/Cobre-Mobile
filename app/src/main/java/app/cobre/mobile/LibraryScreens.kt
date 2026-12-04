@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
@@ -140,7 +141,7 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
     }
 }
 
-@Composable internal fun LibraryPage(tracks:List<Track>,library:LocalLibrary,collections:LibraryCollections,offlineTracks:List<Track>,downloadMessage:String,downloadProgress:Int,activeDownload:String?,onDownload:(Track)->Unit,onDownloadBatch:(List<Track>,String)->Unit,tab:LibraryTab,query:String,album:Album?,artist:Artist?,source:LibrarySource,sourceCounts:Map<LibrarySource,Int>,desktopStatus:String,onOpenConnections:()->Unit,onSource:(LibrarySource)->Unit,onTab:(LibraryTab)->Unit,onAlbum:(Album)->Unit,onArtist:(Artist)->Unit,onBack:()->Unit,onPlay:(List<Track>,Int)->Unit,onQueue:(Track)->Unit,onSearchCovers:(Album)->Unit,onAlbumInfo:(Album)->Unit,onRepair:(Album)->Unit,currentUri:Uri?=null,albumGridState:LazyGridState=rememberLazyGridState(),albumLayout:MobileAlbumLayout=MobileAlbumLayout.Square,
+@Composable internal fun LibraryPage(tracks:List<Track>,library:LocalLibrary,catalog:State<LibraryCatalog?>,collections:LibraryCollections,offlineTracks:List<Track>,downloadMessage:String,downloadProgress:Int,activeDownload:String?,onDownload:(Track)->Unit,onDownloadBatch:(List<Track>,String)->Unit,tab:LibraryTab,query:String,album:Album?,artist:Artist?,source:LibrarySource,sourceCounts:Map<LibrarySource,Int>,desktopStatus:String,onOpenConnections:()->Unit,onSource:(LibrarySource)->Unit,onTab:(LibraryTab)->Unit,onAlbum:(Album)->Unit,onArtist:(Artist)->Unit,onBack:()->Unit,onPlay:(List<Track>,Int)->Unit,onQueue:(Track)->Unit,onSearchCovers:(Album)->Unit,onAlbumInfo:(Album)->Unit,onRepair:(Album)->Unit,currentUri:Uri?=null,albumGridState:LazyGridState=rememberLazyGridState(),albumLayout:MobileAlbumLayout=MobileAlbumLayout.Square,
     selectedRecord:String?=null,onRecordSelected:(String)->Unit={},albumOrder:AlbumOrder=AlbumOrder.Artist,
     onAlbumOrder:(AlbumOrder)->Unit={}, onReviewLibrary:()->Unit={},
     offlineAlbumAction:(Album)->OfflineGroupAction?={null}){
@@ -155,38 +156,24 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
     if (album != null && !recordMotion) { detail(album, Modifier); return }
     val q=query.trim().lowercase()
     val trackSnapshotIdentity=IdentityKey(tracks)
-    val filtered by produceState(tracks, trackSnapshotIdentity, q) {
-        if (q.isNotEmpty()) delay(100)
+    val filtered = if (q.isBlank()) tracks else produceState(tracks, trackSnapshotIdentity, q) {
+        delay(100)
         value = withContext(Dispatchers.Default) {
-            if (q.isBlank()) tracks else tracks.filter {
+            tracks.filter {
                 it.title.contains(q, ignoreCase = true) || it.artist.contains(q, ignoreCase = true) ||
                     it.albumArtist.contains(q, ignoreCase = true) || it.album.contains(q, ignoreCase = true)
             }
         }
-    }
-    val filteredIdentity=IdentityKey(filtered)
-    val allAlbums by produceState<List<Album>?>(null, library, trackSnapshotIdentity) {
-        value = withContext(Dispatchers.Default) { library.albums(tracks) }
-    }
-    val rawCatalog = allAlbums
-    val context = LocalContext.current.applicationContext
-    val releaseDates = remember(context) { AlbumReleaseDates(context) }
-    val datedCatalog by produceState<List<Album>?>(null, IdentityKey(rawCatalog)) {
-        val current = rawCatalog ?: return@produceState
-        releaseDates.resolve(current) { value = it }
-    }
-    val catalog = datedCatalog
-    val libraryViews by produceState<LibraryViews?>(null,library,IdentityKey(catalog),filteredIdentity,albumOrder){
+    }.value
+    val currentCatalog = catalog.value?.takeIf { it.tracks === tracks }
+    val libraryViews = if (filtered === tracks) currentCatalog?.views
+    else produceState<LibraryViews?>(null, IdentityKey(currentCatalog, filtered), albumOrder) {
         value = withContext(Dispatchers.Default) {
-            val allAlbums = catalog ?: return@withContext null
-            val visible = if (filtered === tracks) allAlbums else {
-                val matches = filtered.mapTo(hashSetOf()) { it.uri }
-                allAlbums.filter { album -> album.tracks.any { it.uri in matches } }
-            }
-            val (dated, pending) = visible.partition { it.year > 0 }
-            LibraryViews(albumOrder.arrange(dated), pending, library.artistsFromAlbums(AlbumOrder.Artist.arrange(visible)))
+            val albums = currentCatalog?.albums ?: return@withContext null
+            val matches = filtered.mapTo(hashSetOf()) { it.uri }
+            buildLibraryViews(library, albums.filter { album -> album.tracks.any { it.uri in matches } }, albumOrder)
         }
-    }
+    }.value
     if (artist != null) {
         val current = libraryViews?.artists?.firstOrNull { it.name == artist.name } ?: artist
         val pending = current.albums.count { it.year <= 0 }
@@ -261,7 +248,7 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
                             currentUri, onRepair, albumGridState, albumLayout)
                     }
                 }
-                tab==LibraryTab.Artists->if(libraryViews==null)Loading("Organizando artistas…")else ArtistList(libraryViews!!.artists,onArtist)
+                tab==LibraryTab.Artists->if(libraryViews==null)Loading("Organizando artistas…")else ArtistList(libraryViews.artists,onArtist)
                 else->TrackList(filtered,{i->onPlay(filtered,i)},onQueue,collections,offlineTracks,activeDownload,onDownload,currentUri)}
         }
     }
@@ -358,12 +345,40 @@ private fun AlbumDateEmpty(showPending: Boolean, pending: Int, onToggle: () -> U
 }
 
 internal data class LibraryViews(val albums: List<Album>, val pending: List<Album>, val artists: List<Artist>)
+internal class LibraryCatalog(val tracks: List<Track>, val albums: List<Album>, val views: LibraryViews)
+
+@Composable
+internal fun rememberLibraryCatalog(tracks: List<Track>?, library: LocalLibrary, order: AlbumOrder): State<LibraryCatalog?> {
+    val context = LocalContext.current.applicationContext
+    val dates = remember(context) { AlbumReleaseDates(context) }
+    val identity = IdentityKey(tracks)
+    val catalog by produceState<Pair<List<Track>, List<Album>>?>(null, identity) {
+        val items = tracks ?: return@produceState
+        val albums = withContext(Dispatchers.Default) { library.albums(items) }
+        dates.resolve(albums) { value = items to it }
+    }
+    return produceState<LibraryCatalog?>(null, IdentityKey(catalog), order) {
+        val (items, albums) = catalog ?: return@produceState
+        value = withContext(Dispatchers.Default) { LibraryCatalog(items, albums, buildLibraryViews(library, albums, order)) }
+    }
+}
+
+private fun buildLibraryViews(library: LocalLibrary, albums: List<Album>, order: AlbumOrder): LibraryViews {
+    val artistOrder = AlbumOrder.Artist.arrange(albums)
+    val (dated, pending) = artistOrder.partition { it.year > 0 }
+    return LibraryViews(
+        if (order == AlbumOrder.Artist) dated else order.arrange(dated),
+        pending,
+        library.artistsFromAlbums(artistOrder),
+    )
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable internal fun AlbumGrid(albums:List<Album>,onClick:(Album)->Unit,onPlayAlbum:(List<Track>)->Unit={},onQueueAlbum:(List<Track>)->Unit={},playingUri:Uri?=null,onRepair:(Album)->Unit,state:LazyGridState=rememberLazyGridState(),layout:MobileAlbumLayout=MobileAlbumLayout.Square){
     val accent=MaterialTheme.colorScheme.primary
     val shape = if (layout == MobileAlbumLayout.Round) CircleShape else RoundedCornerShape(14.dp)
     val wide = LocalWideMobileLayout.current
+    val coverPixels = if (wide && LocalDensity.current.density < 2f) 256 else 320
     LazyVerticalGrid(
         columns = if (wide) GridCells.Adaptive(104.dp) else GridCells.Fixed(2), state = state,
         contentPadding = if (wide) PaddingValues(horizontal = 14.dp, vertical = 8.dp)
@@ -378,7 +393,7 @@ internal data class LibraryViews(val albums: List<Album>, val pending: List<Albu
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).combinedClickable(onClick={onClick(a)},onLongClickLabel="Opções do álbum",onLongClick={menu=true}),horizontalAlignment=Alignment.CenterHorizontally) {
                     // Moldura de destaque no álbum que está tocando.
                     Box((if (wide) Modifier.widthIn(max = 126.dp) else Modifier).fillMaxWidth().aspectRatio(1f).then(if(playing)Modifier.border(1.5.dp,accent,shape).padding(3.dp) else Modifier)){
-                        Cover(a.tracks.first(),Modifier.fillMaxSize().clip(shape).border(1.dp,CobreColors.Linha,shape), thumbnail = true)
+                        Cover(a.tracks.first(),Modifier.fillMaxSize().clip(shape).border(1.dp,CobreColors.Linha,shape), pixels = coverPixels)
                     }
                     Text(a.title,color=CobreColors.Creme,maxLines=1,overflow=TextOverflow.Ellipsis,fontWeight=FontWeight.SemiBold,fontSize=if(wide)13.sp else 14.sp,textAlign=TextAlign.Center,modifier=Modifier.padding(top=if(wide)4.dp else 10.dp))
                     Text(buildString{append(a.artist);if(a.year>0)append(" · ${a.year}")}.uppercase(),color=CobreColors.Pedra,maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelSmall,fontSize=10.5.sp,textAlign=TextAlign.Center,modifier=Modifier.padding(top=2.dp))
@@ -393,6 +408,8 @@ internal fun selectLibrarySource(tracks:List<Track>,source:LibrarySource):List<T
     val selected=when(source){LibrarySource.All->tracks;LibrarySource.Phone->tracks.filter{it.uri.scheme!="http"&&it.uri.scheme!="file"};LibrarySource.Desktop->tracks.filter{it.uri.scheme=="http"};LibrarySource.Downloaded->tracks.filter{it.uri.scheme=="file"}}
     if(source!=LibrarySource.All)return selected
     val candidates = selected.distinctBy(Track::libraryIdentity)
+    val firstSource = candidates.firstOrNull()?.let { (it.sourceUri ?: it.uri).scheme }
+    if (candidates.none { (it.sourceUri ?: it.uri).scheme != firstSource }) return candidates
     val groupByTrack = candidates.associateWith(Track::albumGroupKey)
     val songs = candidates.associateWith { track ->
         CatalogSong(track.albumArtist, track.album, track.year, track.artist, track.title,
@@ -683,7 +700,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.albumTrackRows(
     val wide = LocalWideMobileLayout.current
     Column(Modifier.fillMaxSize()){Row(Modifier.fillMaxWidth().padding(start=20.dp,end=12.dp,top=if(wide)0.dp else 16.dp,bottom=if(wide)0.dp else 10.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){if(!wide)Text("A seguir",color=Tx,style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold);Text("${playback.queue.size} faixas na fila",color=Mu,style=MaterialTheme.typography.bodySmall)};TextButton(onClick={askSave},enabled=playback.queue.isNotEmpty()){Icon(Icons.Default.PlaylistAdd,null,tint=MaterialTheme.colorScheme.primary);Text("Salvar",color=Tx)};TextButton(onClick=player::clearQueue,enabled=playback.queue.isNotEmpty()){Icon(Icons.Default.DeleteOutline,null,tint=MaterialTheme.colorScheme.primary);Text("Limpar",color=Tx)}}
         if(message.isNotBlank())Text(message,color=MaterialTheme.colorScheme.primary,modifier=Modifier.padding(horizontal=20.dp,vertical=4.dp))
-        if(playback.queue.isEmpty())EmptyState(Icons.Default.QueueMusic,"Sua fila está vazia","Escolha um álbum ou faixa e adicione à fila.")else LazyColumn(contentPadding=PaddingValues(bottom=12.dp)){items(playback.queue.size,key={i->"${playback.queue[i].id}-$i"}){i->val t=playback.queue[i];val current=i==playback.currentIndex;Row(Modifier.fillMaxWidth().background(if(current)CardBg else Color.Transparent).padding(start=16.dp,end=4.dp,top=3.dp,bottom=3.dp),verticalAlignment=Alignment.CenterVertically){Cover(t,Modifier.size(if(wide)34.dp else 46.dp).clip(RoundedCornerShape(7.dp)));Column(Modifier.weight(1f).clickable{player.playAt(i)}.padding(horizontal=10.dp,vertical=8.dp)){Text(t.title,color=if(current)MaterialTheme.colorScheme.primary else Tx,maxLines=1,overflow=TextOverflow.Ellipsis);Text(t.artist,color=Mu,style=MaterialTheme.typography.bodySmall,maxLines=1,overflow=TextOverflow.Ellipsis)};IconButton(onClick={player.moveInQueue(i,i-1)},enabled=i>0){Icon(Icons.Default.KeyboardArrowUp,"Mover para cima",tint=Mu)};IconButton(onClick={player.moveInQueue(i,i+1)},enabled=i<playback.queue.lastIndex){Icon(Icons.Default.KeyboardArrowDown,"Mover para baixo",tint=Mu)};IconButton(onClick={player.removeFromQueue(i)}){Icon(Icons.Default.Close,"Remover",tint=Mu)}}}}
+        if(playback.queue.isEmpty())EmptyState(Icons.Default.QueueMusic,"Sua fila está vazia","Escolha um álbum ou faixa e adicione à fila.")else LazyColumn(contentPadding=PaddingValues(bottom=12.dp)){items(playback.queue.size,key={i->"${playback.queue[i].id}-$i"}){i->val t=playback.queue[i];val current=i==playback.currentIndex;Row(Modifier.fillMaxWidth().background(if(current)CardBg else Color.Transparent).padding(start=16.dp,end=4.dp,top=3.dp,bottom=3.dp),verticalAlignment=Alignment.CenterVertically){Cover(t,Modifier.size(if(wide)34.dp else 46.dp).clip(RoundedCornerShape(7.dp)),pixels=144);Column(Modifier.weight(1f).clickable{player.playAt(i)}.padding(horizontal=10.dp,vertical=8.dp)){Text(t.title,color=if(current)MaterialTheme.colorScheme.primary else Tx,maxLines=1,overflow=TextOverflow.Ellipsis);Text(t.artist,color=Mu,style=MaterialTheme.typography.bodySmall,maxLines=1,overflow=TextOverflow.Ellipsis)};IconButton(onClick={player.moveInQueue(i,i-1)},enabled=i>0){Icon(Icons.Default.KeyboardArrowUp,"Mover para cima",tint=Mu)};IconButton(onClick={player.moveInQueue(i,i+1)},enabled=i<playback.queue.lastIndex){Icon(Icons.Default.KeyboardArrowDown,"Mover para baixo",tint=Mu)};IconButton(onClick={player.removeFromQueue(i)}){Icon(Icons.Default.Close,"Remover",tint=Mu)}}}}
     }
 }
 
@@ -794,7 +811,7 @@ private fun CollectionPlaylistRow(
     val scope=rememberCoroutineScope()
     var menu by remember(track.uri){mutableStateOf(false)}
     Row(Modifier.fillMaxWidth().heightIn(min=60.dp),verticalAlignment=Alignment.CenterVertically){
-        Cover(track,Modifier.size(42.dp).clip(RoundedCornerShape(7.dp)))
+        Cover(track,Modifier.size(42.dp).clip(RoundedCornerShape(7.dp)),pixels=144)
         Column(Modifier.weight(1f).padding(horizontal=10.dp)){Text(track.title,color=Tx,maxLines=1,overflow=TextOverflow.Ellipsis,fontWeight=FontWeight.Medium);Text("${track.artist} · ${track.album}",color=Mu,style=MaterialTheme.typography.bodySmall,maxLines=1,overflow=TextOverflow.Ellipsis)}
         Box{
             IconButton(onClick={menu=true}){Icon(Icons.Default.MoreVert,"Ações da faixa",tint=Mu)}

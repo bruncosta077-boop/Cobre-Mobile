@@ -21,7 +21,7 @@ import kotlinx.coroutines.flow.asStateFlow
 data class NowPlaying(
     val title: String = "", val artist: String = "", val playing: Boolean = false,
     val hasItem: Boolean = false, val queue: List<Track> = emptyList(), val currentIndex: Int = 0,
-    val positionMs: Long = 0, val durationMs: Long = 0,
+    val durationMs: Long = 0,
     val shuffleEnabled: Boolean = false, val repeatMode: Int = Player.REPEAT_MODE_OFF,
     val formatLabel: String = "",
     val buffering: Boolean = false,
@@ -32,6 +32,8 @@ class PlayerController(context: Context) {
     private val appContext = context.applicationContext
     private val mutableState = MutableStateFlow(NowPlaying())
     val state: StateFlow<NowPlaying> = mutableState.asStateFlow()
+    private val mutablePosition = MutableStateFlow(0L)
+    val position: StateFlow<Long> = mutablePosition.asStateFlow()
     private var controller: MediaController? = null
     private var queue: List<Track> = emptyList()
     private data class PendingPlay(val tracks: List<Track>, val index: Int, val inOrder: Boolean, val positionMs: Long)
@@ -39,10 +41,12 @@ class PlayerController(context: Context) {
     private val playbackPrefs = appContext.getSharedPreferences("cobre-playback-state", Context.MODE_PRIVATE)
     private var restoring = false
     private var lastSavedPositionMs = -SAVE_POSITION_INTERVAL_MS
-    private var lastSavedQueueFingerprint = ""
+    private var lastSavedTracks: List<Track>? = null
+    private var lastSavedOptions: QueueOptions? = null
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) =
-            sync(player, checkTimeline = events.contains(Player.EVENT_TIMELINE_CHANGED))
+            sync(player, forceSave = events.contains(Player.EVENT_PLAY_WHEN_READY_CHANGED) && !player.playWhenReady,
+                checkTimeline = events.contains(Player.EVENT_TIMELINE_CHANGED))
     }
 
     init {
@@ -135,10 +139,11 @@ class PlayerController(context: Context) {
                     if (format.bitrate > 0) add("${format.bitrate / 1_000} kb/s")
                 }.joinToString(" · ")
             }.orEmpty()
+        mutablePosition.value = player.currentPosition.coerceAtLeast(0)
         mutableState.value = NowPlaying(
             title = current?.title ?: metadata.title?.toString().orEmpty(), artist = current?.artist ?: metadata.artist?.toString().orEmpty(),
             playing = player.isPlaying, hasItem = player.currentMediaItem != null, queue = queue, currentIndex = index,
-            positionMs = player.currentPosition.coerceAtLeast(0), durationMs = duration,
+            durationMs = duration,
             shuffleEnabled = player.shuffleModeEnabled, repeatMode = player.repeatMode, formatLabel = audioFormat,
             buffering = player.playbackState == Player.STATE_BUFFERING && player.playWhenReady,
             playbackError = player.playerError?.let { playbackFailure(it).message },
@@ -186,7 +191,7 @@ class PlayerController(context: Context) {
         SavedPlayback(
             tracks = tracks,
             currentIndex = json.optInt("currentIndex").coerceIn(0, tracks.lastIndex),
-            positionMs = json.optLong("positionMs").coerceAtLeast(0),
+            positionMs = playbackPrefs.getLong(KEY_POSITION, json.optLong("positionMs")).coerceAtLeast(0),
             shuffleEnabled = json.optBoolean("shuffleEnabled"),
             repeatMode = json.optInt("repeatMode").takeIf { it in Player.REPEAT_MODE_OFF..Player.REPEAT_MODE_ALL } ?: Player.REPEAT_MODE_OFF,
         )
@@ -195,12 +200,18 @@ class PlayerController(context: Context) {
     private fun persistQueue(player: Player, force: Boolean) {
         if (restoring) return
         val position = player.currentPosition.coerceAtLeast(0)
-        val fingerprint = buildString {
-            queue.forEach { append(it.uri).append('|') }
-            append(':').append(player.currentMediaItemIndex).append(':').append(player.shuffleModeEnabled).append(':').append(player.repeatMode)
-        }
-        val queueChanged = fingerprint != lastSavedQueueFingerprint
+        val options = QueueOptions(player.currentMediaItemIndex.coerceAtLeast(0), player.shuffleModeEnabled, player.repeatMode)
+        val queueChanged = lastSavedTracks !== queue || options != lastSavedOptions
         if (!force && !queueChanged && kotlin.math.abs(position - lastSavedPositionMs) < SAVE_POSITION_INTERVAL_MS) return
+        val edit = playbackPrefs.edit().putLong(KEY_POSITION, position)
+        if (queueChanged) edit.putString(KEY_QUEUE, encodeQueue(options, position))
+        edit.apply()
+        lastSavedTracks = queue
+        lastSavedOptions = options
+        lastSavedPositionMs = position
+    }
+
+    private fun encodeQueue(options: QueueOptions, position: Long): String {
         val tracks = JSONArray().apply {
             queue.take(MAX_PERSISTED_QUEUE).forEach { track ->
                 put(JSONObject().apply {
@@ -214,12 +225,10 @@ class PlayerController(context: Context) {
             }
         }
         val json = JSONObject().apply {
-            put("tracks", tracks); put("currentIndex", player.currentMediaItemIndex.coerceAtLeast(0))
-            put("positionMs", position); put("shuffleEnabled", player.shuffleModeEnabled); put("repeatMode", player.repeatMode)
+            put("tracks", tracks); put("currentIndex", options.index)
+            put("positionMs", position); put("shuffleEnabled", options.shuffle); put("repeatMode", options.repeat)
         }
-        playbackPrefs.edit().putString(KEY_QUEUE, json.toString()).apply()
-        lastSavedQueueFingerprint = fingerprint
-        lastSavedPositionMs = position
+        return json.toString()
     }
 
     fun play(tracks: List<Track>, index: Int = 0) = startPlayback(tracks, index, inOrder = false)
@@ -342,9 +351,13 @@ class PlayerController(context: Context) {
         val duration = player.duration.takeIf { it > 0 } ?: mutableState.value.durationMs
         if (duration <= 0) return
         player.seekTo(positionMs.coerceIn(0L, duration))
-        sync(player)
+        sync(player, forceSave = true)
     }
-    fun refreshPosition() { controller?.let(::sync) }
+    fun refreshPosition() {
+        val player = controller ?: return
+        mutablePosition.value = player.currentPosition.coerceAtLeast(0)
+        persistQueue(player, force = false)
+    }
     fun toggleShuffle() { controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled; sync(it, forceSave = true) } }
     fun cycleRepeat() { controller?.let { it.repeatMode = when (it.repeatMode) { Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL; Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE; else -> Player.REPEAT_MODE_OFF }; sync(it, forceSave = true) } }
     fun release() { controller?.removeListener(listener); controller?.release(); controller = null }
@@ -353,9 +366,11 @@ class PlayerController(context: Context) {
         val tracks: List<Track>, val currentIndex: Int, val positionMs: Long,
         val shuffleEnabled: Boolean, val repeatMode: Int,
     )
+    private data class QueueOptions(val index: Int, val shuffle: Boolean, val repeat: Int)
 
     private companion object {
         const val KEY_QUEUE = "saved_queue"
+        const val KEY_POSITION = "saved_position"
         const val MAX_PERSISTED_QUEUE = 2_000
         const val SAVE_POSITION_INTERVAL_MS = 10_000L
     }

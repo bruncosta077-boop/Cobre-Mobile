@@ -172,7 +172,7 @@ internal fun MobileRecordCarousel(
                     }
                     Cover(album.tracks.firstOrNull(), Modifier.align(Alignment.CenterStart).then(artwork(album)).size(height)
                         .clip(shape).border(if (page == index) 1.5.dp else 1.dp, if (page == index) accent else CobreColors.Linha, shape),
-                        thumbnail = true)
+                        pixels = 320)
                     AlbumLayoutMenu(menu, { menu = false }, album, { onSelection(it.key); onOpen(it) }, onPlay, onQueue, onRepair)
                 }
             }

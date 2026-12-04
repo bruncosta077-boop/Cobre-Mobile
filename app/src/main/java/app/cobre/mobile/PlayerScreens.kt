@@ -11,7 +11,6 @@ import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
-import android.util.Size
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -38,9 +37,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.runtime.key
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -83,14 +79,13 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.em
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
@@ -116,7 +111,7 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
     Box(Modifier.fillMaxWidth().padding(start=10.dp,end=10.dp,bottom=if(compact)4.dp else 8.dp).swipePlayer(down = false, action = onOpen).shadow(10.dp,shape).clip(shape).background(CobreColors.Elevado.copy(alpha=.94f)).border(1.dp,CobreColors.Linha,shape)){
         Row(Modifier.fillMaxWidth().height(if(compact)48.dp else 62.dp).padding(start=8.dp,end=10.dp),verticalAlignment=Alignment.CenterVertically){
             Box(Modifier.size(if(compact)37.dp else 48.dp).then(if(s.playing)Modifier.border(1.5.dp,accent,CircleShape).padding(3.5.dp) else Modifier.padding(2.dp)),contentAlignment=Alignment.Center){
-                Cover(s.queue.getOrNull(s.currentIndex),Modifier.fillMaxSize().clip(CircleShape).clickable(onClick=onOpen),thumbnail=true)
+                Cover(s.queue.getOrNull(s.currentIndex),Modifier.fillMaxSize().clip(CircleShape).clickable(onClick=onOpen),pixels=144)
             }
             Column(Modifier.weight(1f).heightIn(min=48.dp).clickable(onClickLabel="Abrir player",onClick=onOpen).padding(horizontal=11.dp),verticalArrangement=Arrangement.Center){
                 Text(s.title.ifBlank{"Reproduzindo"},color=CobreColors.Creme,maxLines=1,overflow=TextOverflow.Ellipsis,fontWeight=FontWeight.SemiBold,fontSize=14.sp)
@@ -128,8 +123,13 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
                 }
             }
         }
-        val progress=if(s.durationMs>0)(s.positionMs.toFloat()/s.durationMs).coerceIn(0f,1f)else 0f
-        Box(Modifier.align(Alignment.BottomCenter).padding(horizontal=14.dp).fillMaxWidth().height(2.dp).background(CobreColors.Linha)){Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(accent))}
+        val position = player.position.collectAsState()
+        Box(Modifier.align(Alignment.BottomCenter).padding(horizontal=14.dp).fillMaxWidth().height(2.dp)
+            .drawBehind {
+                drawRect(CobreColors.Linha)
+                val progress = if (s.durationMs > 0) (position.value.toFloat() / s.durationMs).coerceIn(0f, 1f) else 0f
+                drawRect(accent, size = androidx.compose.ui.geometry.Size(size.width * progress, size.height))
+            })
     }
 }
 
@@ -213,10 +213,10 @@ private fun PlayerAction(icon: ImageVector, label: String, description: String, 
     }
 }
 
-@Composable internal fun PlayerPage(s:NowPlaying,player:PlayerController,desktopAccount:CobreIdRepository,desktopOrigin:String,hasDesktopGrant:Boolean,vinylEnabled:Boolean,dynamicAlbumColors:Boolean,artworkRepository:CoverArtworkRepository,grantToken:String?,onVinylToggle:(Boolean)->Unit,onClose:()->Unit,onQueue:()->Unit,onTrackSentToDesktop:()->Unit,onChangeCover:(Track)->Unit,collections:LibraryCollections,onAlbumInfo:(Album)->Unit,progressStyle:ProgressStyle=ProgressStyle.Line,onProgressStyle:(ProgressStyle)->Unit={}){
+@Composable internal fun PlayerPage(s:NowPlaying,player:PlayerController,desktopAccount:CobreIdRepository,desktopOrigin:String,hasDesktopGrant:Boolean,vinylEnabled:Boolean,dynamicAlbumColors:Boolean,onVinylToggle:(Boolean)->Unit,onClose:()->Unit,onQueue:()->Unit,onTrackSentToDesktop:()->Unit,onChangeCover:(Track)->Unit,collections:LibraryCollections,onAlbumInfo:(Album)->Unit,progressStyle:ProgressStyle=ProgressStyle.Line,onProgressStyle:(ProgressStyle)->Unit={}){
     val context=LocalContext.current
     val audio=context.getSystemService(android.content.Context.AUDIO_SERVICE) as AudioManager
-    val maxVolume=audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+    val maxVolume=remember(audio){audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)}
     var volume by remember{mutableFloatStateOf(audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat()/maxVolume)}
     val current=s.queue.getOrNull(s.currentIndex)
     val currentAlbum=current?.let{Album(it.albumArtist.ifBlank{it.artist},it.album,it.year,listOf(it))}
@@ -225,18 +225,20 @@ private fun PlayerAction(icon: ImageVector, label: String, description: String, 
     var showAudioPath by remember { mutableStateOf(false) }
     var showPlaylistDialog by remember(current?.uri){mutableStateOf(false)}
     var newPlaylistName by remember(current?.uri){mutableStateOf("")}
-    val coverSourceRepository=remember{DesktopLibraryRepository()}
-    val remoteCover=current?.let(coverSourceRepository::coverUri)
-    val artworkRevision by CoverArtworkEvents.revision.collectAsState()
+    val artwork = if (dynamicAlbumColors) coverRequest(current, 720) else null
+    val coverLoader = LocalMobileCoverLoader.current
     val defaultAccent=MaterialTheme.colorScheme.primary
-    val coverAccent by produceState(defaultAccent,current?.uri,dynamicAlbumColors,remoteCover,grantToken,artworkRevision){
-        value=if(dynamicAlbumColors&&current!=null) artworkRepository.dominantColor(current,remoteCover,grantToken)?.let(::Color)?:defaultAccent else defaultAccent
+    val coverAccent by produceState(defaultAccent, artwork, defaultAccent) {
+        value = defaultAccent
+        if (artwork != null) {
+            val bitmap = coverLoader.load(artwork)
+            if (bitmap != null) value = withContext(Dispatchers.Default) { coverBitmapColor(bitmap) }?.let(::Color) ?: defaultAccent
+        }
     }
     val albumAccent = remember(coverAccent) { legiblePlayerAccent(coverAccent) }
     val ink=Color(onAccentInk(albumAccent.toArgb()))
     var showLyrics by remember { mutableStateOf(false) }
     var landscapeLyrics by remember { mutableStateOf(true) }
-    var scrubMs by remember(current?.uri) { mutableStateOf<Long?>(null) }
     var loadedLyrics by remember(current?.uri) { mutableStateOf(false) }
     var lyrics by remember(current?.uri) { mutableStateOf<TrackLyrics?>(null) }
     val lyricsRepo = remember { LyricsRepository(context) }
@@ -252,14 +254,14 @@ private fun PlayerAction(icon: ImageVector, label: String, description: String, 
     val playScale by animateFloatAsState(if(pressed).96f else 1f,tween(T_FAST),label="play")
     val isFavorite=current?.let(collections::isFavorite)==true
     BoxWithConstraints(
-        Modifier.fillMaxSize().drawBehind {
-            drawRect(CobreColors.Carvao)
+        Modifier.fillMaxSize().drawWithCache {
             val wide = size.width > size.height
-            drawRect(Brush.radialGradient(
+            val gradient = Brush.radialGradient(
                 0f to glowCenter, .55f to Color(0xFF1A1512), 1f to CobreColors.Carvao,
                 center = Offset(size.width * if (wide) .28f else .5f, size.height * .3f),
                 radius = size.width * if (wide) .70f else .9f,
-            ))
+            )
+            onDrawBehind { drawRect(gradient) }
         }.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)),
     ) {
         val landscape = maxWidth > maxHeight && maxWidth >= 490.dp
@@ -337,11 +339,13 @@ private fun PlayerAction(icon: ImageVector, label: String, description: String, 
 
         }
         val timeline: @Composable (Boolean) -> Unit = { compact ->
+            val position by player.position.collectAsState()
+            var scrubMs by remember(current?.uri) { mutableStateOf<Long?>(null) }
             Column(Modifier.fillMaxWidth().padding(horizontal = if (compact) 3.dp else 18.dp, vertical = if (compact) 0.dp else 2.dp)) {
-                ProgressBar(progressStyle, current, s.positionMs, s.durationMs, s.playing, albumAccent,
+                ProgressBar(progressStyle, current, position, s.durationMs, s.playing, albumAccent,
                     compact = compact, modifier = Modifier.padding(top = if (compact) 0.dp else 14.dp),
                     onScrub = { scrubMs = it }, onSeek = player::seekTo)
-                val shownMs = scrubMs ?: s.positionMs
+                val shownMs = scrubMs ?: position
                 Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(time(shownMs), color = CobreColors.Pedra, fontFamily = CobreMono, fontSize = 11.sp)
                     Text("-" + time((s.durationMs - shownMs).coerceAtLeast(0)), color = CobreColors.Pedra,
@@ -418,8 +422,10 @@ private fun PlayerAction(icon: ImageVector, label: String, description: String, 
                                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { playbackStatus() }
                             showSpectrum ->
                                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { AudioSpectrumVisualizer(s.playing) }
-                            wantsLyrics && currentLyrics != null ->
-                                LandscapeLyrics(current?.uri?.toString(), currentLyrics, s.positionMs, albumAccent, player::seekTo)
+                            wantsLyrics && currentLyrics != null -> {
+                                val position by player.position.collectAsState()
+                                LandscapeLyrics(current?.uri?.toString(), currentLyrics, position, albumAccent, player::seekTo)
+                            }
                             else -> Column(Modifier.verticalScroll(rememberScrollState())) {
                                 LandscapeNextTrack(next)
                                 if (wantsLyrics && loadedLyrics && next == null) {
@@ -434,9 +440,12 @@ private fun PlayerAction(icon: ImageVector, label: String, description: String, 
                     volume = { volumeControl(true) },
                 )
             }
-            showLyrics -> LyricsScreen(current, lyrics, !loadedLyrics, s.positionMs, s.durationMs,
-                s.playing, albumAccent, player::seekTo, player::previous, player::toggle,
-                player::next, progressStyle, { showLyrics = false })
+            showLyrics -> {
+                val position by player.position.collectAsState()
+                LyricsScreen(current, lyrics, !loadedLyrics, position, s.durationMs,
+                    s.playing, albumAccent, player::seekTo, player::previous, player::toggle,
+                    player::next, progressStyle, { showLyrics = false })
+            }
             else -> Column(Modifier.fillMaxSize()) {
                 titleBar(false)
                 Column(
@@ -496,46 +505,28 @@ private fun PlayerAction(icon: ImageVector, label: String, description: String, 
     )
 }
 
-@Composable internal fun Cover(track:Track?,modifier:Modifier=Modifier,thumbnail:Boolean=false){
-    val context=LocalContext.current;val desktop=remember{DesktopLibraryRepository()};val artwork=remember{CoverArtworkRepository(context)};val revision by CoverArtworkEvents.revision.collectAsState();val customFile=remember(track,revision){track?.let(artwork::coverFile)};val coverUri=track?.let(desktop::coverUri)
-    val grantToken=CobreIdRepository(context).currentDesktopGrantToken()
-    val pixels = if (thumbnail) 320 else 720
-    val cacheKey = (customFile?.let { "custom:${it.absolutePath}:$revision" } ?: coverUri?.let { "desktop:$it" } ?: "local:${track?.uri}") + ":$pixels"
-    key(cacheKey) {
-    val cached = remember { CoverBitmapCache.get(cacheKey) }
-    val bitmap by produceState(cached, grantToken) {
-        val item=track
-        if (value != null || item == null) return@produceState
-        value=withContext(Dispatchers.IO){
-            CoverBitmapCache.gate.withPermit {
-            CoverBitmapCache.get(cacheKey)?:runCatching{
-                val loaded=when{
-                    customFile!=null->decodeSampledBitmap(customFile.absolutePath,pixels)
-                    coverUri==null->context.contentResolver.loadThumbnail(item.uri,Size(pixels.coerceAtMost(520),pixels.coerceAtMost(520)),null)
-                    else->{
-                        val connection=URL(coverUri.toString()).openConnection() as HttpURLConnection
-                        try{
-                            connection.instanceFollowRedirects=false;connection.connectTimeout=4_000;connection.readTimeout=6_000
-                            if(coverUri.path?.startsWith("/v1/")==true&&!grantToken.isNullOrBlank())connection.setRequestProperty("Authorization","Bearer $grantToken")
-                            if(connection.responseCode==HttpURLConnection.HTTP_OK)connection.inputStream.use { decodeSampledBitmap(it, pixels) } else null
-                        }finally{connection.disconnect()}
-                    }
-                }
-                loaded?.also{CoverBitmapCache.put(cacheKey,it)}
-            }.getOrNull()
-            }
-        }
+@Composable
+internal fun Cover(track: Track?, modifier: Modifier = Modifier, pixels: Int = 720) {
+    val loader = LocalMobileCoverLoader.current
+    val request = coverRequest(track, pixels)
+    var bitmap by remember(loader, request) { mutableStateOf(request?.let(loader::cached)) }
+    LaunchedEffect(loader, request) {
+        if (bitmap == null && request != null) bitmap = loader.load(request)
     }
     val image = remember(bitmap) { bitmap?.asImageBitmap() }
-    Box(modifier.background(CardBg),contentAlignment=Alignment.Center){if(image!=null)Image(image,track?.album,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)else Icon(Icons.Default.MusicNote,null,tint=MaterialTheme.colorScheme.primary.copy(alpha=.75f),modifier=Modifier.size(36.dp))}
+    Box(modifier.background(CardBg), contentAlignment = Alignment.Center) {
+        if (image != null) Image(image, track?.album, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        else Icon(Icons.Default.MusicNote, null, tint = MaterialTheme.colorScheme.primary.copy(alpha = .75f), modifier = Modifier.size(36.dp))
     }
 }
 
-internal object CoverBitmapCache {
-    val gate = Semaphore(3)
-    private val cache=object:android.util.LruCache<String,Bitmap>(12*1024){override fun sizeOf(key:String,value:Bitmap)=value.byteCount/1024}
-    fun get(key:String)=cache.get(key)
-    fun put(key:String,bitmap:Bitmap){cache.put(key,bitmap)}
+@Composable
+private fun coverRequest(track: Track?, pixels: Int): CoverRequest? {
+    val revision = LocalCoverRevision.current
+    val authorization = if (track?.isDesktopTrack() == true) LocalCoverAuthorization.current else null
+    return remember(track, pixels, revision, authorization) {
+        track?.let { CoverRequest(it, pixels, revision, authorization) }
+    }
 }
 
 internal fun decodeSampledBitmap(path:String,maxPixels:Int=720):Bitmap?{

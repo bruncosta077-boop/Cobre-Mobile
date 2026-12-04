@@ -1,5 +1,11 @@
 # Histórico de versões — Cobre Mobile
 
+## 0.72.0 — Biblioteca e player mais fluidos
+
+- As capas são carregadas em segundo plano, com miniaturas menores para a fila e o mini player. A memória usada pelas capas tem um limite ajustado ao aparelho.
+- O catálogo é reaproveitado ao voltar de um álbum, do player ou dos ajustes. A biblioteca deixa de procurar duplicatas entre fontes quando há uma única origem.
+- O cronômetro atualiza só o progresso e a letra que estiver aberta. O app guarda a posição sem remontar a fila a cada gravação.
+
 ## 0.71.1 — Estante de discos na horizontal
 
 - A estante reserva espaço para o título, o artista e o ano do álbum em telas baixas, inclusive com o mini player aberto.

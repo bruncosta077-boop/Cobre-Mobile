@@ -134,7 +134,7 @@ internal fun rememberFollowingLyrics(trackKey: String?, lyrics: TrackLyrics?, ac
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onClose) { Icon(Icons.Default.KeyboardArrowDown, "Fechar letra", tint = CobreColors.Creme) }
-                Cover(track, Modifier.size(40.dp).clip(CircleShape).border(1.dp, accent.copy(alpha = .53f), CircleShape))
+                Cover(track, Modifier.size(40.dp).clip(CircleShape).border(1.dp, accent.copy(alpha = .53f), CircleShape), pixels = 144)
                 Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                     Text(track?.title.orEmpty(), color = CobreColors.Creme, fontFamily = CobreDisplay, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, letterSpacing = (-0.015).em, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(track?.artist.orEmpty(), color = CobreColors.Pedra, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)

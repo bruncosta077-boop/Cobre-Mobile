@@ -1,5 +1,10 @@
 # Cobre Mobile — status
 
+## 0.72.0 — Biblioteca e player mais fluidos
+
+- Carregamento de capas com cache em memória limitado e filas separadas para arquivos do aparelho e capas do Desktop.
+- Catálogo montado em segundo plano e reaproveitado entre telas. Cronômetro e salvamento da posição separados da atualização da fila.
+
 ## 0.71.1 — Estante de discos na horizontal
 
 - Título, artista e ano ganham espaço reservado conforme a altura e o tamanho da fonte.

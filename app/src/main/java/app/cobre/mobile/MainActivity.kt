@@ -25,6 +25,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -132,10 +133,22 @@ class MainActivity:ComponentActivity(){
     LaunchedEffect(collections){collections.load()}
     LaunchedEffect(IdentityKey(localTracks), settings.portableRestoreRevision) { collections.rebindPortableTracks(localTracks.orEmpty()) }
     val catalogIdentity=IdentityKey(localTracks,offlineTracks,desktopTracks)
-    val rawTracks=remember(catalogIdentity){localTracks?.plus(offlineTracks)?.plus(desktopTracks)}
-    val allTracks by produceState(rawTracks, catalogIdentity, corrections) {
+    val rawTracks by produceState<List<Track>?>(null, catalogIdentity) {
+        val local = localTracks
+        val remote = desktopTracks
+        value = withContext(Dispatchers.Default) {
+            local?.let { items -> buildList(items.size + offlineTracks.size + remote.size) {
+                addAll(items)
+                addAll(offlineTracks)
+                addAll(remote)
+            } }
+        }
+    }
+    val allTracks by produceState<List<Track>?>(null, IdentityKey(rawTracks), corrections) {
         val snapshot = rawTracks
-        value = withContext(Dispatchers.Default) { snapshot?.map { corrections[it.libraryIdentity()]?.apply(it) ?: it } }
+        value = if (corrections.isEmpty()) snapshot else withContext(Dispatchers.Default) {
+            snapshot?.map { corrections[it.libraryIdentity()]?.apply(it) ?: it }
+        }
     }
     LaunchedEffect(IdentityKey(desktopTracks), offlineReady) {
         if (desktopTracks.isNotEmpty()) {
@@ -144,8 +157,15 @@ class MainActivity:ComponentActivity(){
         }
     }
     val allTracksIdentity=IdentityKey(allTracks)
-    val tracks by produceState<List<Track>?>(null,allTracksIdentity,librarySource){val snapshot=allTracks;value=snapshot?.let{withContext(Dispatchers.Default){selectLibrarySource(it,librarySource)}}}
-    val sourceCounts by produceState<Map<LibrarySource,Int>>(emptyMap(),catalogIdentity){value=withContext(Dispatchers.Default){val combined=localTracks.orEmpty()+offlineTracks+desktopTracks;mapOf(LibrarySource.All to selectLibrarySource(combined,LibrarySource.All).size,LibrarySource.Phone to combined.count{it.uri.scheme!="http"&&it.uri.scheme!="file"},LibrarySource.Desktop to combined.count{it.uri.scheme=="http"},LibrarySource.Downloaded to offlineTracks.size)}}
+    val tracksBySource by produceState<Map<LibrarySource, List<Track>>?>(null, allTracksIdentity) {
+        val snapshot = allTracks
+        value = snapshot?.let { items -> withContext(Dispatchers.Default) {
+            LibrarySource.entries.associateWith { selectLibrarySource(items, it) }
+        } }
+    }
+    val tracks = tracksBySource?.get(librarySource)
+    val sourceCounts = remember(IdentityKey(tracksBySource)) { tracksBySource?.mapValues { it.value.size }.orEmpty() }
+    val libraryCatalog = rememberLibraryCatalog(tracks, library, settings.albumOrder)
     val desktopLibrary=remember{DesktopLibraryRepository()}
     var reviewLibraryOpen by remember { mutableStateOf(false) }
     var reviewUndoAvailable by remember { mutableStateOf(false) }
@@ -412,11 +432,19 @@ class MainActivity:ComponentActivity(){
     }
     LaunchedEffect(account.signedIn,desktopCatalogResponseMs,playback.currentIndex,playback.playing){
         val track=playback.queue.getOrNull(playback.currentIndex)
-        suspend fun beat(){sendMeasuredPresence(accountRepo,context,desktopCatalogResponseMs,track,playback.playing,playback.positionMs)}
+        suspend fun beat(){sendMeasuredPresence(accountRepo,context,desktopCatalogResponseMs,track,playback.playing,player.position.value)}
         if(account.signedIn)runCatching{beat()}
         while(account.signedIn){delay(45_000);runCatching{beat();accountRepo.loadDevices()}.onSuccess{account=account.copy(devices=it,message="Conexão ativa.",error=false)}.onFailure{account=account.copy(message=it.message?:"Conexão interrompida.",error=true)}}
     }
-    LaunchedEffect(playback.playing,fullPlayer){while(playback.playing&&fullPlayer){delay(800);player.refreshPosition()}}
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    LaunchedEffect(playback.playing, lifecycleOwner) {
+        if (playback.playing) lifecycleOwner.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            while (isActive) {
+                player.refreshPosition()
+                delay(800)
+            }
+        }
+    }
     val playingTrack = playback.queue.getOrNull(playback.currentIndex)
     LaunchedEffect(playingTrack?.libraryIdentity(), playback.playing) {
         if (playback.playing && playingTrack != null) collections.recordPlayed(playingTrack)
@@ -472,19 +500,14 @@ class MainActivity:ComponentActivity(){
     }
     fun sharedTrackId(track: Track): Int? = (track.sourceUri ?: track.uri).desktopStreamId()
         .takeIf { collectionHost != null && track.desktopHostId == collectionHost }
-    val sharedTracks = remember(collectionHost, IdentityKey(desktopTracks, offlineTracks)) {
-        (desktopTracks + offlineTracks).mapNotNull { track -> sharedTrackId(track)?.let { it to track } }.toMap()
-    }
-    val sharedTracksForDisplay = remember(sharedTracks) {
-        sharedTracks.map { (id, track) -> CollectionTrack(id, track.title, track.artist) }
-    }
-    val sharedAlbumsForDisplay = remember(sharedTracks) {
-        sharedTracks.entries.filter { it.value.albumEditionId != null }.groupBy { it.value.albumEditionId.orEmpty() }
-            .map { (id, entries) ->
-                val track = entries.first().value
-                CollectionAlbum(id, track.album, track.albumArtist,
-                    entries.sortedWith(compareBy({ it.value.discNumber }, { it.value.trackNumber })).map { it.key })
+    val sharedTracks by produceState(emptyMap<Int, Track>(), collectionHost, IdentityKey(desktopTracks, offlineTracks)) {
+        val remote = desktopTracks
+        value = withContext(Dispatchers.Default) {
+            buildMap {
+                remote.forEach { track -> sharedTrackId(track)?.let { put(it, track) } }
+                offlineTracks.forEach { track -> sharedTrackId(track)?.let { put(it, track) } }
             }
+        }
     }
     val pinnedLibrary = remember(collectionOrigin, account.email, collectionHost, collectionGrant) {
         accountRepo.offlineLibrary()
@@ -558,6 +581,12 @@ class MainActivity:ComponentActivity(){
     val albumGridState = rememberLazyGridState()
     var selectedRecord by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     val motion = animationsEnabled()
+    val coverLoader = remember { MobileCoverLoader(context, coverArtwork, desktopLibrary, accountRepo) }
+    CompositionLocalProvider(
+        LocalMobileCoverLoader provides coverLoader,
+        LocalCoverRevision provides coverEditRevision,
+        LocalCoverAuthorization provides "${collectionGrant.orEmpty()}:$desktopAuthorizationRevision",
+    ) {
     AnimatedContent(
         targetState = fullPlayer && playback.hasItem,
         modifier = Modifier.fillMaxSize().background(Bg).statusBarsPadding(),
@@ -569,7 +598,7 @@ class MainActivity:ComponentActivity(){
         label = "player-expand",
     ) { opened ->
     Column(Modifier.fillMaxSize().background(Bg)){
-         if(opened) PlayerPage(playback,player,accountRepo,desktopOrigin,hasDesktopGrant,settings.vinylPlayer,settings.dynamicAlbumColors,coverArtwork,accountRepo.currentDesktopGrantToken(),settings::saveVinylPlayer,{fullPlayer=false},{queueOpenedFromPlayer=true;fullPlayer=false;navigateTo(Page.Queue,false)},{player.pause()},{track->coverSearchAlbum=Album(track.albumArtist.ifBlank{track.artist},track.album,track.year,listOf(track))},collections,{selectedAlbum->albumInfoAlbum=selectedAlbum},settings.progressStyle,settings::saveProgressStyle)
+         if(opened) PlayerPage(playback,player,accountRepo,desktopOrigin,hasDesktopGrant,settings.vinylPlayer,settings.dynamicAlbumColors,settings::saveVinylPlayer,{fullPlayer=false},{queueOpenedFromPlayer=true;fullPlayer=false;navigateTo(Page.Queue,false)},{player.pause()},{track->coverSearchAlbum=Album(track.albumArtist.ifBlank{track.artist},track.album,track.year,listOf(track))},collections,{selectedAlbum->albumInfoAlbum=selectedAlbum},settings.progressStyle,settings::saveProgressStyle)
         else {
             val navigation = listOf(
                 CobreNavItem("Início",Icons.Default.Album,page==Page.Library&&!search||page==Page.Queue||page==Page.Collections){queueOpenedFromPlayer=false;navigateTo(Page.Library,false);query=""},
@@ -599,7 +628,7 @@ class MainActivity:ComponentActivity(){
                         tracks==null->Loading("Organizando sua biblioteca…")
                         tracks.isNullOrEmpty()&&desktopStatus.startsWith("Conectando")->Loading("Conectando ao Cobre Desktop…")
                         tracks.isNullOrEmpty()&&!granted->EmptyState(Icons.Default.LibraryMusic,"Sua música começa aqui","Conecte ao computador ou permita acesso ao áudio para usar a biblioteca deste aparelho."){askAudio.launch(permission)}
-                        else->LibraryPage(tracks.orEmpty(),library,collections,offlineTracks,downloadMessage,downloadProgress,activeDownload,::downloadTrack,{list,label->downloadTracksBatch(list,label)},tab,query,album,artist,librarySource,sourceCounts,desktopStatus,{navigateTo(Page.Account,false)},{librarySource=it},{tab=it;album=null;artist=null},{album=it},{artist=it},{album=null;artist=null},{list,index->
+                        else->LibraryPage(tracks.orEmpty(),library,libraryCatalog,collections,offlineTracks,downloadMessage,downloadProgress,activeDownload,::downloadTrack,{list,label->downloadTracksBatch(list,label)},tab,query,album,artist,librarySource,sourceCounts,desktopStatus,{navigateTo(Page.Account,false)},{librarySource=it},{tab=it;album=null;artist=null},{album=it},{artist=it},{album=null;artist=null},{list,index->
                             if(Build.VERSION.SDK_INT>=33&&ContextCompat.checkSelfPermission(context,Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
                             playAvailable(list,index,player::play)
                          },player::addToQueue,{selectedAlbum->coverSearchAlbum=selectedAlbum},{selectedAlbum->albumInfoAlbum=selectedAlbum},
@@ -617,6 +646,20 @@ class MainActivity:ComponentActivity(){
                     }
                     Page.Queue->QueuePage(playback,player,collections)
                     Page.Collections -> if (showSharedCollection && shared != null) {
+                        val sharedDisplay by produceState<Pair<List<CollectionTrack>, List<CollectionAlbum>>?>(null, IdentityKey(sharedTracks)) {
+                            val snapshot = sharedTracks
+                            value = withContext(Dispatchers.Default) {
+                                val items = snapshot.map { (id, track) -> CollectionTrack(id, track.title, track.artist) }
+                                val albums = snapshot.entries.filter { it.value.albumEditionId != null }.groupBy { it.value.albumEditionId.orEmpty() }
+                                    .map { (id, entries) ->
+                                        val track = entries.first().value
+                                        CollectionAlbum(id, track.album, track.albumArtist,
+                                            entries.sortedWith(compareBy({ it.value.discNumber }, { it.value.trackNumber })).map { it.key })
+                                    }
+                                items to albums
+                            }
+                        }
+                        val (sharedTracksForDisplay, sharedAlbumsForDisplay) = sharedDisplay ?: (emptyList<CollectionTrack>() to emptyList())
                         SharedCollectionScreen(shared, sharedTracksForDisplay, sharedAlbumsForDisplay,
                             desktopPlaylists.filterNot(DesktopPlaylist::smart).map { playlist -> CollectionPlaylist(playlist.id, playlist.name, playlist.tracks.mapNotNull(::sharedTrackId)) },
                             onPlay = { ids, index, position ->
@@ -729,6 +772,7 @@ class MainActivity:ComponentActivity(){
             }
             }
         }
+    }
     }
     }
 

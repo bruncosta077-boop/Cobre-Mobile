@@ -65,7 +65,7 @@ internal fun Track.albumGroupKey(): String {
 data class Album(
     val artist: String, val title: String, val year: Int, val tracks: List<Track>, val releaseDate: String = "",
 ) {
-    val key: String get() = tracks.firstOrNull()?.albumGroupKey() ?: "${artist.lowercase()}|${title.lowercase()}"
+    val key: String = tracks.firstOrNull()?.albumGroupKey() ?: "${artist.lowercase()}|${title.lowercase()}"
 }
 data class Artist(val name: String, val albums: List<Album>, val tracks: List<Track>)
 
