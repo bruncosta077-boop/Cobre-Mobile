@@ -15,6 +15,17 @@
 - O aparelho que compartilha a biblioteca prepara a versão adaptada. Começar no Desktop e retomar a faixa no mesmo ponto após falhas de rede. No Server, mostrar o perfil em uso e interrupções recentes.
 - Critério de pronto: tocar uma faixa pesada numa conexão limitada, verificar a recuperação sem reiniciar a música e confirmar a qualidade da fonte na rede local quando o aparelho for compatível.
 
+## Ideias para pacotes futuros
+
+| Pacote | O que entrega | Teste de pronto |
+| --- | --- | --- |
+| Biblioteca unificada | Mostra uma vez cada edição que existe no celular e no computador. Prefere a cópia local ou já baixada e permite escolher a fonte pelo menu do álbum. Remasters, versões ao vivo e edições diferentes ficam separados. | Duplicar uma edição nos dois aparelhos, incluir um remaster e desconectar uma fonte. A edição em comum continua disponível pela outra cópia e o remaster mantém sua posição na biblioteca. |
+| Playlists portáteis | Importar e exportar M3U8 no Desktop e no Mobile, preservando ordem e repetições. Na importação, mostrar faixas encontradas, ausentes ou ambíguas para revisão. Playlists recuperadas aparecem na TV pela Coleção Cobre ID quando forem compartilhadas. | Exportar uma playlist, mover a pasta das músicas e importá-la de novo. A ordem se mantém e correspondências ambíguas ficam disponíveis para revisão. |
+| Perfis por saída de áudio | Lembrar os ajustes de cada DAC, fone Bluetooth e saída HDMI. Mostrar o perfil ativo no caminho do sinal e aplicar apenas os ajustes suportados pela saída. | Alternar entre DAC, Bluetooth e HDMI e conferir que cada um recupera seus próprios ajustes de áudio. |
+| Cobre Replay da conta | Consolidar o histórico de Desktop, Mobile e TV e incluir reproduções offline quando o aparelho reconectar. Usar o mesmo identificador de sessão para evitar dupla contagem em transferências. | Começar uma faixa no PC, continuar na TV e sincronizar uma escuta offline do Mobile. O resumo conta uma vez a faixa transferida e inclui a escuta offline. |
+| Prateleiras de álbuns | Organizar discos inteiros em coleções próprias, como Para ouvir, Ao vivo e Favoritos de jazz. Sincronizar a seleção e a ordem pela Conta Cobre. | Montar uma prateleira no Mobile e abri-la na TV e no Desktop com os mesmos álbuns na ordem escolhida. |
+| Fila por álbum | Colocar vários discos na fila e mover ou remover cada álbum como bloco, preservando a ordem das faixas e dos discos duplos. | Enfileirar três álbuns, mover um deles e conferir que a faixa em reprodução continua no mesmo ponto e a próxima sequência segue a nova ordem. |
+
 ## Histórico de propostas
 
 ## 0.21.0 em desenvolvimento — controles de áudio
