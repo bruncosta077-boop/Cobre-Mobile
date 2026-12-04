@@ -1,5 +1,10 @@
 # Cobre Mobile — status
 
+## 0.68.0 — Offline automático
+
+- Álbuns e playlists do computador, inclusive inteligentes, e playlists da Coleção Cobre ID têm sincronização offline agendada no Wi-Fi. O áudio vai direto do Desktop ao celular.
+- Playlists fixadas guardam a última lista de faixas para reprodução offline, dentro do limite de 2 GB de downloads. O Android controla a frequência em segundo plano.
+
 ## 0.67.0 — Playlists inteligentes
 
 - Catálogo autorizado recebe as playlists do Desktop com os IDs de faixa ordenados. Elas aparecem na coleção de playlists do computador e podem ser reproduzidas ou baixadas.

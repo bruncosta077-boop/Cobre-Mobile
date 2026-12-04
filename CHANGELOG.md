@@ -1,5 +1,11 @@
 # Histórico de versões — Cobre Mobile
 
+## 0.68.0 — Offline automático
+
+- Use **Manter offline** nos álbuns do computador e no menu das playlists, inclusive nas playlists inteligentes e na Coleção Cobre ID.
+- O Android agenda a sincronização por Wi-Fi sem medição. O Cobre baixa só as faixas que faltam e retoma downloads interrompidos quando a origem aceita a retomada.
+- Playlists do computador fixadas podem ser abertas sem rede com as faixas baixadas na ordem da lista. Parar o download automático mantém os arquivos já salvos.
+
 ## 0.67.0 — Playlists inteligentes
 
 - As playlists inteligentes do Cobre Desktop aparecem em **Playlists do computador**, com a ordem calculada pelo Desktop.

@@ -109,7 +109,7 @@ class MainActivity:ComponentActivity(){
 }
 
 @Composable private fun App(player:PlayerController,settings:MobileSettings){
-     val context=LocalContext.current; val library=remember{LocalLibrary(context)}; val collections=remember{LibraryCollections.get(context)}; val offlineStore=remember{OfflineTrackStore(context)}; val accountRepo=remember{CobreIdRepository(context)};val coverArtwork=remember{CoverArtworkRepository(context)}
+     val context=LocalContext.current; val library=remember{LocalLibrary(context)}; val collections=remember{LibraryCollections.get(context)}; val offlineStore=remember{OfflineTrackStore.get(context)}; val offlinePins=remember{OfflinePins.get(context)}; val accountRepo=remember{CobreIdRepository(context)};val coverArtwork=remember{CoverArtworkRepository(context)}
     val permission=if(Build.VERSION.SDK_INT>=33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
     var granted by remember{mutableStateOf(ContextCompat.checkSelfPermission(context,permission)==PackageManager.PERMISSION_GRANTED)}
     val askAudio=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){granted=it}
@@ -474,14 +474,68 @@ class MainActivity:ComponentActivity(){
                     entries.sortedWith(compareBy({ it.value.discNumber }, { it.value.trackNumber })).map { it.key })
             }
     }
-    val pinnedPlaylists = shared?.playlists.orEmpty().filter { it.id in shared?.pinned.orEmpty() }
-    LaunchedEffect(shared, pinnedPlaylists, IdentityKey(desktopTracks), offlineReady, canSyncCollection, desktopCatalogResponseMs != null) {
-        if (!offlineReady || pinnedPlaylists.isEmpty() || !canSyncCollection || desktopCatalogResponseMs == null) return@LaunchedEffect
-        val remote = desktopTracks.mapNotNull { track -> sharedTrackId(track)?.let { it to track } }.toMap()
-        val pending = pinnedPlaylists.flatMap { it.trackIds }.mapNotNull(remote::get)
-        if (pending.isEmpty()) return@LaunchedEffect
-        while (activeBatchLabel != null || activeDownload != null) delay(400)
-        downloadTracksBatch(pending, "playlists offline")
+    val pinnedLibrary = remember(collectionOrigin, account.email, collectionHost, collectionGrant) {
+        accountRepo.offlineLibrary()
+    }
+    val offlineGroups = pinnedLibrary?.let { offlinePins.groups(it) }.orEmpty()
+    val groupsByKey = remember(offlineGroups) { offlineGroups.associateBy(OfflineGroup::key) }
+    val copiesById = remember(collectionHost, IdentityKey(offlineTracks)) {
+        offlineTracks.mapNotNull { track -> sharedTrackId(track)?.let { it to track } }.toMap()
+    }
+    val onlinePlaylistIds = remember(IdentityKey(desktopPlaylists)) { desktopPlaylists.mapTo(hashSetOf(), DesktopPlaylist::id) }
+    val availableDesktopPlaylists = remember(IdentityKey(desktopPlaylists), offlineGroups, copiesById, desktopUnavailable) {
+        val saved = offlineGroups.filter { it.kind == OfflineGroupKind.DesktopPlaylist }.map { group ->
+            val tracks = group.trackIds.mapNotNull(copiesById::get)
+            DesktopPlaylist(group.id, group.title, tracks, group.trackIds.size - tracks.size, group.smart)
+        }
+        val savedIds = saved.mapTo(hashSetOf(), DesktopPlaylist::id)
+        val online = if (desktopUnavailable) desktopPlaylists.filterNot { it.id in savedIds } else desktopPlaylists
+        online + saved.filter { desktopUnavailable || it.id !in onlinePlaylistIds }
+    }
+    val sharedPins = shared?.pinned.orEmpty()
+    val pinnedPlaylists = shared?.playlists.orEmpty().filter { it.id in sharedPins }
+    LaunchedEffect(pinnedLibrary, shared, sharedPins, pinnedPlaylists) {
+        val libraryScope = pinnedLibrary ?: return@LaunchedEffect
+        if (shared == null) return@LaunchedEffect
+        val added = withContext(Dispatchers.IO) {
+            try {
+                offlinePins.syncShared(libraryScope, sharedPins, pinnedPlaylists)
+            } catch (_: IllegalStateException) {
+                false
+            }
+        }
+        if (added) OfflineJobs.schedule(context, immediate = true)
+    }
+    LaunchedEffect(pinnedLibrary, offlineGroups.isNotEmpty()) {
+        if (pinnedLibrary != null && offlineGroups.isNotEmpty()) OfflineJobs.schedule(context, immediate = false)
+        else OfflineJobs.cancel(context)
+    }
+    fun toggleOfflineGroup(group: OfflineGroup) {
+        val libraryScope = pinnedLibrary ?: return
+        if (accountRepo.offlineLibrary() != libraryScope) return
+        scope.launch {
+            try {
+                val changed = withContext(Dispatchers.IO) { offlinePins.toggle(libraryScope, group) }
+                if (changed) OfflineJobs.schedule(context, immediate = true)
+                else Toast.makeText(context, "Limite de coleções offline atingido.", Toast.LENGTH_SHORT).show()
+            } catch (error: IllegalStateException) {
+                Toast.makeText(context, error.message, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+    fun playAvailable(list: List<Track>, index: Int, play: (List<Track>, Int) -> Unit) {
+        val selected = list.getOrNull(index) ?: return
+        if (!desktopUnavailable || selected.desktopHostId != collectionHost || collectionHost == null) {
+            play(list, index)
+            return
+        }
+        fun available(track: Track): Track? = if (track.desktopHostId != collectionHost) track
+            else track.offlineRemoteId()?.let(copiesById::get)
+        if (available(selected) == null) {
+            Toast.makeText(context, "Esta faixa ainda não está baixada.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        play(list.mapNotNull(::available), list.take(index).count { available(it) != null })
     }
     val albumGridState = rememberLazyGridState()
     var selectedRecord by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
@@ -518,14 +572,19 @@ class MainActivity:ComponentActivity(){
                         tracks.isNullOrEmpty()&&!granted->EmptyState(Icons.Default.LibraryMusic,"Sua música começa aqui","Conecte ao computador ou permita acesso ao áudio para usar a biblioteca deste aparelho."){askAudio.launch(permission)}
                         else->LibraryPage(tracks.orEmpty(),library,collections,offlineTracks,downloadMessage,downloadProgress,activeDownload,::downloadTrack,{list,label->downloadTracksBatch(list,label)},tab,query,album,artist,librarySource,sourceCounts,desktopStatus,{navigateTo(Page.Account,false)},{librarySource=it},{tab=it;album=null;artist=null},{album=it},{artist=it},{album=null;artist=null},{list,index->
                             if(Build.VERSION.SDK_INT>=33&&ContextCompat.checkSelfPermission(context,Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-                            player.play(list,index)
+                            playAvailable(list,index,player::play)
                          },player::addToQueue,{selectedAlbum->coverSearchAlbum=selectedAlbum},{selectedAlbum->albumInfoAlbum=selectedAlbum},
                             { selectedAlbum -> repairAlbum = selectedAlbum },playback.queue.getOrNull(playback.currentIndex)?.uri, albumGridState,
                             settings.albumLayout, selectedRecord, { selectedRecord = it }, settings.albumOrder, { order ->
                                 settings.saveAlbumOrder(order)
                                 selectedRecord = null
                                 albumGridState.requestScrollToItem(0)
-                            }, onReviewLibrary = { reviewLibraryOpen = true })
+                            }, onReviewLibrary = { reviewLibraryOpen = true },
+                            offlineAlbumAction = { item ->
+                                pinnedLibrary?.host?.let(item::offlineGroup)?.let { group ->
+                                    OfflineGroupAction(offlineLabel(groupsByKey[group.key], copiesById)) { toggleOfflineGroup(group) }
+                                }
+                            })
                     }
                     Page.Queue->QueuePage(playback,player,collections)
                     Page.Collections -> if (showSharedCollection && shared != null) {
@@ -541,8 +600,15 @@ class MainActivity:ComponentActivity(){
                             },
                             onClose = { showSharedCollection = false }, allowDownloads = true)
                     } else CollectionsPage(
-                        collections, desktopPlaylists, desktopPlaylistsLimited, player::play, player::playInOrder, player::addToQueue,
+                        collections, availableDesktopPlaylists, desktopPlaylistsLimited, player::play,
+                        { list, index -> playAvailable(list, index, player::playInOrder) }, player::addToQueue,
                         player::addToQueue, ::downloadTracksBatch,
+                        offlinePlaylistAction = { playlist ->
+                            pinnedLibrary?.let {
+                                val group = playlist.offlineGroup()
+                                OfflineGroupAction(offlineLabel(groupsByKey[group.key], copiesById)) { toggleOfflineGroup(group) }
+                            }
+                        },
                         onSharedCollection = { if (shared == null) navigateTo(Page.Account, false) else showSharedCollection = true },
                     )
                     Page.Account->AccountPage(accountRepo,account,settings.desktopUrl.orEmpty(),desktopStatus,desktopTracks.size,{account=it},{settings.requireSecureDesktopAccess();desktopAuthorizationRevision++},onAccountDeleted={
@@ -618,7 +684,9 @@ class MainActivity:ComponentActivity(){
                             if(playback.playing&&playback.queue.getOrNull(playback.currentIndex)?.uri?.let{it in offlineUris}==true)player.toggle()
                             playback.queue.indices.reversed().filter{playback.queue[it].uri in offlineUris}.forEach(player::removeFromQueue)
                             offlineClearBusy=true;offlineClearMessage=""
-                            scope.launch{runCatching{offlineStore.clearAll()}.onSuccess{count->offlineClearMessage=if(count==0)"Nenhum download estava salvo." else "$count faixas removidas e espaço liberado."}.onFailure{offlineClearMessage=it.message?:"Não foi possível remover os downloads."};offlineClearBusy=false}
+                            shared?.clearOfflinePins()
+                            OfflineJobs.cancel(context)
+                            scope.launch{runCatching{withContext(Dispatchers.IO){offlinePins.clear()};offlineStore.clearAll()}.onSuccess{count->offlineClearMessage=if(count==0)"Nenhum download estava salvo." else "$count faixas removidas e espaço liberado."}.onFailure{offlineClearMessage=it.message?:"Não foi possível remover os downloads."};offlineClearBusy=false}
                         }
                     },{navigateTo(Page.Account,false)},{desktopRefreshKey++},{checkForMobileUpdate(true)},{downloadOrInstallUpdate()}, onReviewLibrary = { reviewLibraryOpen = true })
                 }

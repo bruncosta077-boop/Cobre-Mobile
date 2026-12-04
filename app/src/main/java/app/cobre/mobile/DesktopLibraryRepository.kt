@@ -54,11 +54,12 @@ class DesktopLibraryRepository {
         loadLegacy(address)
     }
 
-    suspend fun loadAuthorized(origin: String, grantToken: String, hostId: String? = null, grantId: String? = null): DesktopLibrarySnapshot =
-        withContext(Dispatchers.IO) { requestCatalog(origin, grantToken, hostId, grantId) }
+    suspend fun loadAuthorized(origin: String, grantToken: String, hostId: String? = null, grantId: String? = null,
+                               network: android.net.Network? = null): DesktopLibrarySnapshot =
+        withContext(Dispatchers.IO) { requestCatalog(origin, grantToken, hostId, grantId, network = network) }
 
     private fun requestCatalog(origin: String, grantToken: String, hostId: String?, grantId: String?,
-                               useRevision: Boolean = true): DesktopLibrarySnapshot {
+                               useRevision: Boolean = true, network: android.net.Network? = null): DesktopLibrarySnapshot {
         val base = parseOrigin(origin)
         val key = if (hostId != null && grantId != null) CatalogKey(base, hostId, grantId) else null
         val cached = recentCatalog?.takeIf { useRevision && it.key == key }
@@ -66,7 +67,8 @@ class DesktopLibraryRepository {
         val endpoint = Uri.parse(base).buildUpon().appendPath("v1").appendPath("library").apply {
             if (hostId != null) appendQueryParameter("include", "playlists")
         }.build()
-        val connection = (URL(endpoint.toString()).openConnection() as HttpURLConnection).apply {
+        val url = URL(endpoint.toString())
+        val connection = ((network?.openConnection(url) ?: url.openConnection()) as HttpURLConnection).apply {
             instanceFollowRedirects = false
             useCaches = false
             connectTimeout = 6_000
@@ -120,7 +122,7 @@ class DesktopLibraryRepository {
                 applyCatalogDelta(payload, cached.etag, cached.snapshot.tracks, { (-it.id - 1).toInt() },
                     { parseTrack(it, base, hostId) }) to cached.playlists.updatedBy(payload)
             }.getOrNull()
-            merged ?: if (useRevision) return requestCatalog(origin, grantToken, hostId, grantId, useRevision = false)
+            merged ?: if (useRevision) return requestCatalog(origin, grantToken, hostId, grantId, useRevision = false, network = network)
                 else throw IllegalStateException("O Desktop retornou um catálogo incremental inválido.")
         } else {
             checkNotNull(payload)

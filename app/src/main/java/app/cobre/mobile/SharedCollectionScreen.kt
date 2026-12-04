@@ -175,7 +175,7 @@ internal fun SharedCollectionScreen(
                                 }
                                 CollectionButton("Tocar", playlist.trackIds.isNotEmpty()) { onPlay(playlist.trackIds, 0, 0L) }
                                 CollectionButton("Editar", !collection.isPending("playlist", playlist.id)) { edit(playlist) }
-                                if (allowDownloads) CollectionButton(if (playlist.id in collection.pinned) "Parar sincronização offline" else "Baixar") {
+                                if (allowDownloads) CollectionButton(if (playlist.id in collection.pinned) "Parar sincronização offline" else "Manter offline") {
                                     collection.toggleOffline(playlist.id)
                                 }
                             }

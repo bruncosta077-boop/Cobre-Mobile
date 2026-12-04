@@ -411,7 +411,7 @@ class CobreIdRepository(context: Context) {
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
             val responseText = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
             val response = if (responseText.isBlank()) JSONObject() else JSONObject(responseText)
-            if (status == 401 && authorize && allowRefresh && !path.endsWith("/refresh") && hasSavedSession) {
+            if (status == 401 && authorize && allowRefresh && path != "/v1/refresh" && hasSavedSession) {
                 refreshBlocking()
                 return requestBlocking(path, method, body, authorize, allowRefresh = false)
             }

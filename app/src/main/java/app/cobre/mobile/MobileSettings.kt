@@ -8,6 +8,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
 class MobileSettings(context: Context) {
+    companion object {
+        internal fun savedDesktopUrl(context: Context): String? =
+            context.getSharedPreferences("cobre-mobile-local-access", Context.MODE_PRIVATE)
+                .getString("desktop_library_url", null)
+    }
+
     private val appContext = context.applicationContext
     private val appearancePrefs = appContext.getSharedPreferences("cobre-mobile-appearance", Context.MODE_PRIVATE)
     private val accessPrefs = appContext.getSharedPreferences("cobre-mobile-local-access", Context.MODE_PRIVATE)
@@ -67,7 +73,7 @@ class MobileSettings(context: Context) {
         private set
     var folderUri by mutableStateOf(accessPrefs.getString("library_folder", null))
         private set
-    var desktopUrl by mutableStateOf(accessPrefs.getString("desktop_library_url", null))
+    var desktopUrl by mutableStateOf(savedDesktopUrl(context))
         private set
     var secureDesktopAccessRequired by mutableStateOf(accessPrefs.getBoolean("desktop_secure_access_required", false))
         private set

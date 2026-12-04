@@ -219,7 +219,7 @@ class PlaybackService : MediaSessionService() {
             .putBoolean("bass_available", false).putBoolean("virtualizer_available", false).apply()
         updateGrantHeader(cobreHttpFactory)
         val compatibleAudio = CompatibleAudio(this)
-        val offline = OfflineTrackStore(this)
+        val offline = OfflineTrackStore.get(this)
         val account = CobreIdRepository(this)
         val access = getSharedPreferences("cobre-mobile-local-access", MODE_PRIVATE)
         val desktop = DesktopLibraryRepository()

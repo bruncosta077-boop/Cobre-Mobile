@@ -27,7 +27,9 @@ internal fun actualRangeSize(header: String?, start: Long): Long {
 }
 
 /** Private, app-managed offline copies of tracks streamed directly from a paired Desktop. */
-class OfflineTrackStore(context: Context) {
+internal class OfflineDownloadHttpException(val status: Int, message: String) : IllegalStateException(message)
+
+class OfflineTrackStore private constructor(context: Context) {
     private val appContext = context.applicationContext
     private val db = OfflineDatabase(appContext)
     private val operations = Mutex()
@@ -86,7 +88,8 @@ class OfflineTrackStore(context: Context) {
         paths.size
     }}
 
-    suspend fun download(track: Track, grantToken: String, expectedDesktopUrl: String, onProgress: (Int) -> Unit = {}): Track = operations.withLock {
+    suspend fun download(track: Track, grantToken: String, expectedDesktopUrl: String,
+                         network: android.net.Network? = null, onProgress: (Int) -> Unit = {}): Track = operations.withLock {
         withContext(Dispatchers.IO) {
             val uri = validateStreamUri(track.sourceUri ?: track.uri, expectedDesktopUrl)
             require(grantToken.isNotBlank()) { "A autorização do computador expirou. Reconecte pelo QR." }
@@ -127,7 +130,8 @@ class OfflineTrackStore(context: Context) {
             for (useRange in if (resumable) listOf(true, false) else listOf(false)) {
                 val overlap = if (useRange) minOf(resumeAt, 65536L).toInt() else 0
                 val start = if (useRange) resumeAt - overlap else 0L
-                val connection = (URL(uri.toString()).openConnection() as HttpURLConnection).apply {
+                val url = URL(uri.toString())
+                val connection = ((network?.openConnection(url) ?: url.openConnection()) as HttpURLConnection).apply {
                     instanceFollowRedirects = false
                     connectTimeout = 8_000
                     readTimeout = 25_000
@@ -145,7 +149,7 @@ class OfflineTrackStore(context: Context) {
                     val tag = connection.getHeaderField("ETag").orEmpty().takeIf { it.startsWith('"') }.orEmpty()
                     val length = if (status == 206 && useRange) actualRangeSize(connection.getHeaderField("Content-Range"), start) else connection.contentLengthLong
                     if (useRange && status == 416) continue
-                    if (status != 200 && !(status == 206 && useRange)) error(when (status) {
+                    if (status != 200 && !(status == 206 && useRange)) throw OfflineDownloadHttpException(status, when (status) {
                         401 -> "A autorização do computador expirou. Atualize a conexão e tente de novo."
                         403 -> "A permissão atual não inclui o download desta faixa."
                         503 -> "O computador não conseguiu confirmar a autorização. Confira o Cobre Server."
@@ -192,6 +196,7 @@ class OfflineTrackStore(context: Context) {
                     if (verified) break
                 } finally { connection.disconnect() }
             }
+            suspension.ensureActive()
             check(verified) { "Não foi possível confirmar a cópia do computador." }
             val destination = File(directory, "$key.$extension")
             check(destination.canonicalFile.parentFile == directory && part.renameTo(destination)) { "Não foi possível salvar o download." }
@@ -358,14 +363,19 @@ class OfflineTrackStore(context: Context) {
         }
     }
 
-    private companion object {
+    companion object {
         val AUDIO_FILE_NAME=Regex("[a-f0-9]{64}\\.(mp3|flac|wav|ogg|m4a|aac|audio)")
         val PART_FILE_NAME=Regex("[a-f0-9]{64}\\.part")
         val PART_STATE_NAME=Regex("[a-f0-9]{64}\\.(part|resume)")
         val OFFLINE_COLUMNS = arrayOf("source_uri", "file_path", "media_id", "title", "artist", "album_artist", "album",
             "track_number", "disc_number", "duration_ms", "year", "desktop_host_id", "source_key", "album_edition_id")
-        const val MAX_TRACK_BYTES = 512L * 1024 * 1024
-        const val MAX_LIBRARY_BYTES = 2L * 1024 * 1024 * 1024
-        const val MIN_FREE_BYTES = 64L * 1024 * 1024
+        private var instance: OfflineTrackStore? = null
+
+        @Synchronized
+        fun get(context: Context): OfflineTrackStore = instance ?: OfflineTrackStore(context.applicationContext).also { instance = it }
+
+        private const val MAX_TRACK_BYTES = 512L * 1024 * 1024
+        private const val MAX_LIBRARY_BYTES = 2L * 1024 * 1024 * 1024
+        private const val MIN_FREE_BYTES = 64L * 1024 * 1024
     }
 }

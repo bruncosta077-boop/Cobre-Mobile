@@ -91,6 +91,11 @@ internal class SharedCollection(context: Context, identity: String) {
         save()
     }
 
+    fun clearOfflinePins() {
+        pinned = emptySet()
+        save()
+    }
+
     private fun enqueue(kind: String, id: String, base: Long, value: Any): Boolean {
         if (isPending(kind, id) || outgoing.size >= 100) {
             status = "Aguarde a sincronização das alterações pendentes."
