@@ -1,5 +1,9 @@
 # Cobre Mobile — status
 
+## 0.66.0 — Cobre Jam
+
+- Convites por QR ou código, busca por faixa, artista ou álbum e fila colaborativa da TV. A participação é temporária e usa um acesso próprio para a sala.
+
 ## 0.65.0 — Correções compartilhadas
 
 - Em **Revisar biblioteca → Sincronizar**, habilite o envio de datas, numeração e capas vinculadas ao computador pareado.

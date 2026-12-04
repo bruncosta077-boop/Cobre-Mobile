@@ -68,6 +68,9 @@ fun AccountPage(
     var tvCode by remember { mutableStateOf("") }
     var showDevices by remember { mutableStateOf(false) }
     var showConnect by remember { mutableStateOf(false) }
+    val jam = remember { MobileJamState() }
+    var showJam by remember { mutableStateOf(false) }
+    if (showJam) MobileJamDialog(jam, repository.serverUrl, onDismiss = { showJam = false })
     var showTv by remember { mutableStateOf(false) }
     var desktopNowPlaying by remember(desktopOrigin) { mutableStateOf("") }
     var desktopVolume by remember(desktopOrigin) { mutableFloatStateOf(50f) }
@@ -133,6 +136,7 @@ fun AccountPage(
     ) {
         Text("Conexões", color = AccountText, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         Text("Uma conta Cobre ID para conectar este celular ao computador.", color = AccountMuted)
+        OutlinedButton(onClick = { showJam = true }) { Text("Cobre Jam") }
 
         if (state.message.isNotBlank()) {
             Surface(

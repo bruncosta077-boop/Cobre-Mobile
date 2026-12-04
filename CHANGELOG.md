@@ -1,5 +1,10 @@
 # Histórico de versões — Cobre Mobile
 
+## 0.66.0 — Cobre Jam
+
+- Em **Conexões → Cobre Jam**, leia o QR da TV ou digite o código para entrar como convidado, sem login adicional. Busque faixas e acompanhe a fila no celular.
+- Funciona com Cobre TV 0.36.0-rc.1 e Cobre Server 1.12.0. A TV controla a reprodução.
+
 ## 0.65.0 — Correções compartilhadas
 
 - Datas, numeração e capas corrigidas no Mobile podem ser compartilhadas pela Conta Cobre. Abra **Revisar biblioteca** e toque em **Sincronizar**.
