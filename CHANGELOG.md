@@ -1,5 +1,9 @@
 # Histórico de versões — Cobre Mobile
 
+## 0.71.1 — Estante de discos na horizontal
+
+- A estante reserva espaço para o título, o artista e o ano do álbum em telas baixas, inclusive com o mini player aberto.
+
 ## 0.71.0 — Biblioteca e navegação na horizontal
 
 - Em telas largas, a navegação fica na lateral e o cabeçalho e o mini player ficam compactos.

@@ -1,5 +1,9 @@
 # Cobre Mobile — status
 
+## 0.71.1 — Estante de discos na horizontal
+
+- Título, artista e ano ganham espaço reservado conforme a altura e o tamanho da fonte.
+
 ## 0.71.0 — Biblioteca e navegação na horizontal
 
 - Interface adaptada à largura útil, com navegação lateral, grade de capas proporcionais e detalhes do álbum ao lado das faixas.

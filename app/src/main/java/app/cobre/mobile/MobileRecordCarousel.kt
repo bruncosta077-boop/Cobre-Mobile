@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -107,15 +108,25 @@ internal fun MobileRecordCarousel(
         }
     }
 
+    val wide = LocalWideMobileLayout.current
+    val titleStyle = if (wide) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium
+    val captionStyle = MaterialTheme.typography.bodySmall
+    val titleGap = if (wide) 6.dp else 12.dp
+    val captionGap = if (wide) 2.dp else 4.dp
+    val pagerClearance = 8.dp
+    val footerHeight = with(LocalDensity.current) {
+        titleStyle.lineHeight.toDp() + captionStyle.lineHeight.toDp() + titleGap + captionGap + 6.dp
+    }
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        val width = minOf(294.dp, maxWidth * .80f, ((maxHeight - 63.dp) / .83f).coerceAtLeast(1.dp))
+        val artworkHeight = (maxHeight - footerHeight - pagerClearance).coerceAtLeast(1.dp)
+        val width = minOf(294.dp, maxWidth * .80f, artworkHeight / .83f)
         val height = width * .83f
         val padding = PaddingValues(horizontal = ((maxWidth - width) / 2).coerceAtLeast(0.dp))
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             HorizontalPager(
                 state = pager, pageSize = PageSize.Fixed(width), contentPadding = padding,
                 pageSpacing = 10.dp, beyondViewportPageCount = 1, flingBehavior = fling,
-                modifier = Modifier.fillMaxWidth().height(height + 8.dp).recordEdgeScroll(pager, direction),
+                modifier = Modifier.fillMaxWidth().height(height + pagerClearance).recordEdgeScroll(pager, direction),
                 key = { albums[it].key },
             ) { page ->
                 val album = albums[page]
@@ -165,11 +176,12 @@ internal fun MobileRecordCarousel(
                     AlbumLayoutMenu(menu, { menu = false }, album, { onSelection(it.key); onOpen(it) }, onPlay, onQueue, onRepair)
                 }
             }
-            Text(selected.title, color = CobreColors.Creme, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 12.dp))
+            Text(selected.title, color = CobreColors.Creme, style = titleStyle, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = titleGap))
             val caption = listOfNotNull(selected.artist.takeIf(String::isNotBlank), selected.year.takeIf { it > 0 }?.toString(), "${index + 1} de ${albums.size}")
-            Text(caption.joinToString(" · "), color = CobreColors.Pedra, style = MaterialTheme.typography.bodySmall,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp))
+            Text(caption.joinToString(" · "), color = CobreColors.Pedra, style = captionStyle,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = captionGap, bottom = 4.dp))
         }
     }
 }
