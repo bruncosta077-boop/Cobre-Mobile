@@ -26,6 +26,16 @@
 | Prateleiras de álbuns | Organizar discos inteiros em coleções próprias, como Para ouvir, Ao vivo e Favoritos de jazz. Sincronizar a seleção e a ordem pela Conta Cobre. | Montar uma prateleira no Mobile e abri-la na TV e no Desktop com os mesmos álbuns na ordem escolhida. |
 | Fila por álbum | Colocar vários discos na fila e mover ou remover cada álbum como bloco, preservando a ordem das faixas e dos discos duplos. | Enfileirar três álbuns, mover um deles e conferir que a faixa em reprodução continua no mesmo ponto e a próxima sequência segue a nova ordem. |
 
+## Pacotes de maior impacto
+
+| Pacote | O que entrega | Teste de pronto |
+| --- | --- | --- |
+| Caixa de entrada da biblioteca | No Desktop, monitorar uma pasta escolhida, identificar álbuns por edição e mostrar uma prévia de capas, tags e ordem de disco e faixa antes de adicionar à biblioteca. Deixar os casos ambíguos para revisão. | Colocar um álbum duplo com tags ruins na pasta, revisar a edição sugerida e confirmar que a ordem correta aparece no Desktop, no Mobile e na TV. |
+| Cobre em várias salas | Agrupar aparelhos para tocar a mesma música de forma sincronizada, com volume por aparelho. Começar com dois aparelhos em Wi-Fi e compensar o atraso de cada saída. | Ouvir a mesma faixa em dois aparelhos, pausar, mudar de posição e medir se voltam a tocar juntos após uma oscilação da rede. |
+| Biblioteca no NAS | Oferecer um serviço leve para indexar e compartilhar músicas de um armazenamento de rede como outra fonte autorizada. Desktop, Mobile e TV usam a mesma biblioteca do NAS quando o computador pessoal está desligado. | Desligar o computador pessoal, abrir um álbum e tocar a partir do NAS no Mobile e na TV com as permissões da Conta Cobre. |
+| Verificar e normalizar a coleção | Fazer uma varredura opcional para encontrar faixas que o decodificador não consegue ler até o fim e calcular ReplayGain por faixa e álbum quando as tags faltarem. Guardar os resultados no Cobre. | Detectar um arquivo truncado e tocar dois álbuns com níveis diferentes, mantendo a dinâmica e as diferenças de volume entre faixas de cada disco. |
+| Cobre no Android Auto | Expor álbuns baixados, playlists, recentes e controles essenciais no painel do carro. Começar pelo catálogo disponível offline. | No emulador do Android Auto, escolher um álbum baixado, iniciar a reprodução e trocar de faixa sem usar a tela do celular nem a rede. |
+
 ## Histórico de propostas
 
 ## 0.21.0 em desenvolvimento — controles de áudio
