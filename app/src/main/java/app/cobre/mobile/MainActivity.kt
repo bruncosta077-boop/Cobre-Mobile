@@ -130,6 +130,7 @@ class MainActivity:ComponentActivity(){
     LaunchedEffect(offlineStore){offlineStorage=offlineStore.load();offlineReady=true}
     LaunchedEffect(offlineTracks){if(offlineReady)offlineStorage=offlineStore.storageSummary()}
     LaunchedEffect(collections){collections.load()}
+    LaunchedEffect(IdentityKey(localTracks), settings.portableRestoreRevision) { collections.rebindPortableTracks(localTracks.orEmpty()) }
     val catalogIdentity=IdentityKey(localTracks,offlineTracks,desktopTracks)
     val rawTracks=remember(catalogIdentity){localTracks?.plus(offlineTracks)?.plus(desktopTracks)}
     val allTracks by produceState(rawTracks, catalogIdentity, corrections) {
@@ -184,8 +185,19 @@ class MainActivity:ComponentActivity(){
     var backupBusy by remember{mutableStateOf(false)};var backupStatus by remember{mutableStateOf("")}
     val exportSettingsBackup=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")){uri->
         if(uri!=null){
-            val contents=runCatching{MobileSettingsBackup.export(settings,accountRepo,context)}.getOrElse{backupStatus=it.message?:"Não foi possível preparar o backup.";return@rememberLauncherForActivityResult}
-            scope.launch{backupBusy=true;backupStatus="";runCatching{withContext(Dispatchers.IO){context.contentResolver.openOutputStream(uri,"wt")?.bufferedWriter(Charsets.UTF_8)?.use{it.write(contents)}?:error("Não foi possível gravar o arquivo de backup.")}}.onSuccess{backupStatus="Backup de configurações salvo."}.onFailure{backupStatus=it.message?:"Não foi possível salvar o backup."};backupBusy=false}
+            scope.launch {
+                backupBusy = true
+                backupStatus = ""
+                runCatching {
+                    val contents = MobileSettingsBackup.export(settings, accountRepo, context)
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(uri, "wt")?.bufferedWriter(Charsets.UTF_8)?.use { it.write(contents) }
+                            ?: error("Não foi possível gravar o arquivo de backup.")
+                    }
+                }.onSuccess { backupStatus = "Backup da coleção salvo." }
+                    .onFailure { backupStatus = it.message ?: "Não foi possível salvar o backup." }
+                backupBusy = false
+            }
         }
     }
     val importSettingsBackup=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
@@ -194,16 +206,16 @@ class MainActivity:ComponentActivity(){
             runCatching{
                 val contents=withContext(Dispatchers.IO){context.contentResolver.openInputStream(uri)?.use{input->
                     val output=java.io.ByteArrayOutputStream();val buffer=ByteArray(4096)
-                    while(true){val count=input.read(buffer);if(count<0)break;require(output.size()+count<=64*1024){"O arquivo de backup é maior que o permitido."};output.write(buffer,0,count)}
+                    while(true){val count=input.read(buffer);if(count<0)break;require(output.size()+count<=MobileSettingsBackup.MAX_BYTES){"O arquivo de backup é maior que o permitido."};output.write(buffer,0,count)}
                     output.toString(Charsets.UTF_8.name())
                 }?:error("Não foi possível abrir o arquivo de backup.")}
                 val previousGrant=accountRepo.desktopGrantId()
-                val sessionReset=MobileSettingsBackup.import(contents,settings,accountRepo,context)
+                val sessionReset=MobileSettingsBackup.import(contents,settings,accountRepo,context,localTracks.orEmpty())
                 sessionReset to (previousGrant!=accountRepo.desktopGrantId())
             }.onSuccess{(sessionReset,desktopGrantReset)->
                 account=if(sessionReset)AccountUi(email=accountRepo.savedEmail,message="Entre no Cobre ID para continuar.") else if(!account.signedIn)account.copy(email=accountRepo.savedEmail) else account
                 if(desktopGrantReset){desktopStatus="Acesso ao Desktop precisa ser autorizado novamente.";desktopRefreshKey++;desktopAuthorizationRevision++}
-                backupStatus="Preferências restauradas. Entre no Cobre ID se solicitado e autorize novamente a pasta, se necessário."
+                backupStatus="Backup restaurado. Selecione a pasta de música e vincule o mesmo computador se precisar recuperar faixas pendentes."
             }.onFailure{backupStatus=it.message?:"Não foi possível importar o backup."}
             backupBusy=false
         }
@@ -492,19 +504,25 @@ class MainActivity:ComponentActivity(){
         val online = if (desktopUnavailable) desktopPlaylists.filterNot { it.id in savedIds } else desktopPlaylists
         online + saved.filter { desktopUnavailable || it.id !in onlinePlaylistIds }
     }
-    val sharedPins = shared?.pinned.orEmpty()
-    val pinnedPlaylists = shared?.playlists.orEmpty().filter { it.id in sharedPins }
-    LaunchedEffect(pinnedLibrary, shared, sharedPins, pinnedPlaylists) {
+    val legacyPins = shared?.pinned.orEmpty()
+    val legacyGroups = shared?.playlists.orEmpty().filter { it.id in legacyPins }.map {
+        OfflineGroup(OfflineGroupKind.SharedPlaylist, it.id, it.name, it.trackIds)
+    }
+    val sharedOfflineIds = remember(offlineGroups) {
+        offlineGroups.filter { it.kind == OfflineGroupKind.SharedPlaylist }.mapTo(hashSetOf(), OfflineGroup::id)
+    }
+    LaunchedEffect(pinnedLibrary, shared, legacyGroups) {
         val libraryScope = pinnedLibrary ?: return@LaunchedEffect
-        if (shared == null) return@LaunchedEffect
-        val added = withContext(Dispatchers.IO) {
-            try {
-                offlinePins.syncShared(libraryScope, sharedPins, pinnedPlaylists)
-            } catch (_: IllegalStateException) {
-                false
-            }
+        if (shared == null || legacyGroups.isEmpty()) return@LaunchedEffect
+        try {
+            val added = withContext(Dispatchers.IO) { offlinePins.merge(libraryScope.key, legacyGroups) }
+            if (legacyGroups.size == legacyPins.size) shared.clearOfflinePins()
+            if (added) OfflineJobs.schedule(context, immediate = true)
+        } catch (_: IllegalArgumentException) {
+            // Preserve the previous selection when the new store has reached its limit.
+        } catch (_: IllegalStateException) {
+            // Leave the old preferences available for another migration attempt.
         }
-        if (added) OfflineJobs.schedule(context, immediate = true)
     }
     LaunchedEffect(pinnedLibrary, offlineGroups.isNotEmpty()) {
         if (pinnedLibrary != null && offlineGroups.isNotEmpty()) OfflineJobs.schedule(context, immediate = false)
@@ -598,7 +616,10 @@ class MainActivity:ComponentActivity(){
                                     player.resumeFromCollection(queue, ids.take(index).count(sharedTracks::containsKey), position)
                                 }
                             },
-                            onClose = { showSharedCollection = false }, allowDownloads = true)
+                            onClose = { showSharedCollection = false }, allowDownloads = pinnedLibrary != null,
+                            offlineIds = sharedOfflineIds, onOffline = { playlist ->
+                                toggleOfflineGroup(OfflineGroup(OfflineGroupKind.SharedPlaylist, playlist.id, playlist.name, playlist.trackIds))
+                            })
                     } else CollectionsPage(
                         collections, availableDesktopPlaylists, desktopPlaylistsLimited, player::play,
                         { list, index -> playAvailable(list, index, player::playInOrder) }, player::addToQueue,
@@ -678,7 +699,7 @@ class MainActivity:ComponentActivity(){
                             }.onFailure { error->account=account.copy(busy=false,message=error.message?:"Não foi possível conectar ao computador.",error=true) }
                         }
                     },onConnectRemoteDesktop={origin->settings.saveDesktopUrl(origin);settings.requireSecureDesktopAccess();desktopRefreshKey++;desktopAuthorizationRevision++})
-                    Page.Settings->SettingsPage(settings,folderUri,desktopStatus,desktopTracks.size,offlineStorage,offlineClearBusy,offlineClearMessage,backupStatus,backupBusy,{exportSettingsBackup.launch("cobre-mobile-configuracoes.json")},{importSettingsBackup.launch(arrayOf("application/json","text/json"))},updateInfo?.let{"Atualização ${it.version} disponível."}?:updateStatus,BuildConfig.PLAY_DISTRIBUTION,updateBusy,updateProgress,updateFile!=null,{folderPicker.launch(folderUri?.let{Uri.parse(it)})},{folderUri?.let{old->runCatching{context.contentResolver.releasePersistableUriPermission(Uri.parse(old),Intent.FLAG_GRANT_READ_URI_PERMISSION)}};settings.setFolder(null);folderUri=null},{
+                    Page.Settings->SettingsPage(settings,folderUri,desktopStatus,desktopTracks.size,offlineStorage,offlineClearBusy,offlineClearMessage,backupStatus,backupBusy,{exportSettingsBackup.launch("cobre-mobile-backup.json")},{importSettingsBackup.launch(arrayOf("application/json","text/json"))},updateInfo?.let{"Atualização ${it.version} disponível."}?:updateStatus,BuildConfig.PLAY_DISTRIBUTION,updateBusy,updateProgress,updateFile!=null,{folderPicker.launch(folderUri?.let{Uri.parse(it)})},{folderUri?.let{old->runCatching{context.contentResolver.releasePersistableUriPermission(Uri.parse(old),Intent.FLAG_GRANT_READ_URI_PERMISSION)}};settings.setFolder(null);folderUri=null},{
                         if(!offlineClearBusy){
                             val offlineUris=offlineTracks.mapTo(hashSetOf()){it.uri}
                             if(playback.playing&&playback.queue.getOrNull(playback.currentIndex)?.uri?.let{it in offlineUris}==true)player.toggle()

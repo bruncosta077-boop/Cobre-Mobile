@@ -1,5 +1,11 @@
 # Histórico de versões — Cobre Mobile
 
+## 0.69.0 — Backup portátil da coleção
+
+- **Ajustes → Backup** inclui playlists locais, favoritos, últimas faixas ouvidas e as seleções de **Manter offline** da biblioteca vinculada.
+- A restauração combina as coleções com as atuais. A sincronização offline volta quando o mesmo computador for autorizado e estiver acessível pelo Wi-Fi.
+- Backups antigos de preferências continuam compatíveis. Faixas locais reencontradas na pasta do celular voltam a abrir pelas playlists e pelo histórico.
+
 ## 0.68.0 — Offline automático
 
 - Use **Manter offline** nos álbuns do computador e no menu das playlists, inclusive nas playlists inteligentes e na Coleção Cobre ID.

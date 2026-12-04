@@ -173,9 +173,7 @@ class CobreIdRepository(context: Context) {
         val token = result.getString("grantToken")
         val tokenExpiresAt = result.optLong("expiresAt")
         val consentExpiresAt = result.optLong("consentExpiresAt")
-        secretPrefs.edit().putString("desktop_host_id", hostDeviceId).putString("desktop_grant_id", grantId)
-            .putLong("desktop_grant_expires_at", consentExpiresAt).putLong("desktop_token_expires_at", tokenExpiresAt).apply()
-        saveSecret("desktop_grant_token", token)
+        storeDesktopGrant(hostDeviceId, grantId, token, tokenExpiresAt, consentExpiresAt)
         DesktopAccessStatus.Approved(grantId, token, tokenExpiresAt, consentExpiresAt)
     }
 
@@ -186,11 +184,10 @@ class CobreIdRepository(context: Context) {
         val token = result.getString("grantToken")
         val tokenExpiresAt = result.optLong("expiresAt")
         val consentExpiresAt = result.optLong("consentExpiresAt")
-        if (token.isBlank() || tokenExpiresAt <= System.currentTimeMillis()) {
-            throw CobreIdException("O Cobre Server retornou uma autorização do computador inválida.")
+        if (desktopHostId() != host || desktopGrantId() != grant) {
+            throw CobreIdException("O computador vinculado mudou durante a renovação.")
         }
-        secretPrefs.edit().putLong("desktop_grant_expires_at", consentExpiresAt).putLong("desktop_token_expires_at", tokenExpiresAt).apply()
-        saveSecret("desktop_grant_token", token)
+        storeDesktopGrant(host, grant, token, tokenExpiresAt, consentExpiresAt)
         DesktopAccessStatus.Approved(grant, token, tokenExpiresAt, consentExpiresAt)
     }
 
@@ -434,12 +431,27 @@ class CobreIdRepository(context: Context) {
 
     private fun saveRefreshToken(token: String) = saveSecret("refresh_token", token)
 
+    private fun storeDesktopGrant(host: String, grant: String, token: String, expiresAt: Long, consentExpiresAt: Long) {
+        if (grant.isBlank() || token.isBlank() || expiresAt <= System.currentTimeMillis()) {
+            throw CobreIdException("O Cobre Server retornou uma autorização do computador inválida.")
+        }
+        check(secretPrefs.edit().putString("desktop_host_id", host).putString("desktop_grant_id", grant)
+            .putLong("desktop_grant_expires_at", consentExpiresAt).putLong("desktop_token_expires_at", expiresAt)
+            .putString("desktop_grant_token", encryptedSecret(token)).commit()) {
+            "Não foi possível guardar a autorização do computador."
+        }
+    }
+
     private fun saveSecret(name: String, token: String) {
-        val key = getOrCreateKey()
+        check(secretPrefs.edit().putString(name, encryptedSecret(token)).commit()) {
+            "Não foi possível guardar a sessão Cobre ID."
+        }
+    }
+
+    private fun encryptedSecret(token: String): String {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, key)
-        val encrypted = cipher.iv + cipher.doFinal(token.toByteArray(Charsets.UTF_8))
-        secretPrefs.edit().putString(name, Base64.encodeToString(encrypted, Base64.NO_WRAP)).apply()
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+        return Base64.encodeToString(cipher.iv + cipher.doFinal(token.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
     }
 
     private fun readRefreshToken(): String? = readSecret("refresh_token")

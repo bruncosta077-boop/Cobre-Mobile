@@ -1,5 +1,9 @@
 # Cobre Mobile — status
 
+## 0.69.0 — Backup portátil da coleção
+
+- Restaura playlists, favoritos, recentes e seleções offline. Novos downloads usam a autorização do Desktop vinculada à mesma conta e biblioteca.
+
 ## 0.68.0 — Offline automático
 
 - Álbuns e playlists do computador, inclusive inteligentes, e playlists da Coleção Cobre ID têm sincronização offline agendada no Wi-Fi. O áudio vai direto do Desktop ao celular.

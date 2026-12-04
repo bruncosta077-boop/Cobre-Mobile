@@ -55,24 +55,44 @@ class LibraryCollections private constructor(context: Context) {
         }
     }
 
-    suspend fun rebindRemoteTracks(available:List<Track>){
-        ensureLoaded()
-        val snapshot=mutations.withLock { withContext(Dispatchers.IO){
-            val current = available.filter { it.uri.scheme == "http" }
-            if (current.isEmpty()) return@withContext null
+    suspend fun rebindRemoteTracks(available: List<Track>) = withContext(Dispatchers.Default) {
+        val current = available.filter { it.uri.scheme == "http" }
+        if (current.isEmpty()) return@withContext
         val currentByIdentity = current.associateBy(Track::libraryIdentity)
-            val currentByAddress = current.associateBy { it.uri.trackAddress() }
-            fun match(stored: Track): Track? = if (stored.desktopHostId != null) currentByIdentity[stored.libraryIdentity()]
+        val currentByAddress = current.associateBy { it.uri.trackAddress() }
+        rebindTracks { stored ->
+            if (stored.uri.scheme != "http") return@rebindTracks null
+            val remote = if (stored.desktopHostId != null) currentByIdentity[stored.libraryIdentity()]
                 else currentByAddress[stored.uri.trackAddress()]?.takeIf { legacyTrackMatches(stored, it) }
+            remote?.let(stored::withRemoteSource)
+        }
+    }
+
+    suspend fun rebindPortableTracks(available: List<Track>) = withContext(Dispatchers.Default) {
+        if (available.isEmpty()) return@withContext
+        rebindTracks(portableMatcher(available))
+    }
+
+    private fun portableMatcher(available: List<Track>): (Track) -> Track? {
+        val index = available.filter { it.uri.scheme == "content" }.groupBy(Track::portableLocalKey)
+        return match@{ stored ->
+            if (stored.uri.authority != PORTABLE_TRACK_AUTHORITY) return@match null
+            index[stored.portableLocalKey()].orEmpty().filter {
+                stored.durationMs <= 0 || it.durationMs <= 0 || kotlin.math.abs(stored.durationMs - it.durationMs) <= 3_000
+            }.singleOrNull()
+        }
+    }
+
+    private suspend fun rebindTracks(resolve: (Track) -> Track?) {
+        ensureLoaded()
+        mutations.withLock { withContext(Dispatchers.IO) {
             val db=database.writableDatabase
             db.beginTransaction()
             try{
                 listOf("favorites" to "saved_at","history" to "played_at").forEach{(table,timeColumn)->
                     val rows=db.query(table,TRACK_COLUMNS+timeColumn,null,null,null,null,"$timeColumn DESC").use{cursor->buildList(cursor.count){while(cursor.moveToNext())add(cursor.toTrack() to cursor.getLong(cursor.getColumnIndexOrThrow(timeColumn)))}}
                     rows.forEach rowLoop@{(stored,timestamp)->
-                        if(stored.uri.scheme!="http")return@rowLoop
-                        val remote=match(stored)?:return@rowLoop
-                        val replacement = stored.withRemoteSource(remote)
+                        val replacement = resolve(stored) ?: return@rowLoop
                         if(stored==replacement)return@rowLoop
                         val replacementUri=safeStoredTrackUri(replacement.uri)
                         val existingTime=db.query(table,arrayOf(timeColumn),"uri = ?",arrayOf(replacementUri),null,null,null).use{if(it.moveToFirst())it.getLong(0)else 0L}
@@ -82,19 +102,83 @@ class LibraryCollections private constructor(context: Context) {
                 }
                 val playlistRows=db.query("playlist_tracks",arrayOf("playlist_id","position")+TRACK_COLUMNS,null,null,null,null,null).use{cursor->buildList(cursor.count){while(cursor.moveToNext())add(Triple(cursor.getLong(0),cursor.getInt(1),cursor.toTrack()))}}
                 playlistRows.forEach playlistLoop@{(playlistId,position,stored)->
-                    if(stored.uri.scheme!="http")return@playlistLoop
-                    val remote=match(stored)?:return@playlistLoop
-                    val replacement = stored.withRemoteSource(remote)
+                    val replacement = resolve(stored) ?: return@playlistLoop
                     if(stored==replacement)return@playlistLoop
                     db.update("playlist_tracks",trackValues(replacement),"playlist_id = ? AND position = ?",arrayOf(playlistId.toString(),position.toString()))
                 }
                 db.setTransactionSuccessful()
             }finally{db.endTransaction()}
-            CollectionSnapshot(readTracks("favorites","saved_at DESC"),readTracks("history","played_at DESC",200),readPlaylists())
-        }}?:return
-        favorites=snapshot.favorites
-        history=snapshot.history
-        playlists=snapshot.playlists
+            refreshCollection()
+        }}
+    }
+
+    internal suspend fun exportPortable(): PortableCollections {
+        ensureLoaded()
+        return mutations.withLock { PortableCollections(favorites, history, playlists) }
+    }
+
+    internal suspend fun restorePortable(data: PortableCollections, localTracks: List<Track>) {
+        ensureLoaded()
+        mutations.withLock { withContext(Dispatchers.IO) {
+            val match = portableMatcher(localTracks)
+            fun resolved(track: Track) = match(track) ?: track
+            val db = database.writableDatabase
+            db.beginTransaction()
+            try {
+                fun mergeTracks(table: String, timestamp: String, rows: List<Track>, existing: List<Track>) {
+                    val known = existing.mapTo(hashSetOf(), Track::libraryIdentity)
+                    rows.forEachIndexed { index, track ->
+                        val item = resolved(track)
+                        if (known.add(item.libraryIdentity())) {
+                            db.insertWithOnConflict(table, null, trackValues(item).apply {
+                                put(timestamp, -index.toLong())
+                            }, SQLiteDatabase.CONFLICT_IGNORE)
+                        }
+                    }
+                }
+                mergeTracks("favorites", "saved_at", data.favorites, favorites)
+                mergeTracks("history", "played_at", data.history, history)
+                db.execSQL("DELETE FROM history WHERE uri NOT IN (SELECT uri FROM history ORDER BY played_at DESC LIMIT 200)")
+
+                val existing = readPlaylists().associateByTo(mutableMapOf()) { it.name.lowercase(java.util.Locale.ROOT) }
+                for (playlist in data.playlists) {
+                    val tracks = playlist.tracks.map(::resolved)
+                    val members = tracks.map(Track::libraryIdentity)
+                    var suffix = 1
+                    var name = playlist.name
+                    while (true) {
+                        val key = name.lowercase(java.util.Locale.ROOT)
+                        val matchByName = existing[key]
+                        if (matchByName == null) {
+                            val id = db.insertOrThrow("playlists", null, ContentValues().apply {
+                                put("name", name)
+                                put("created_at", System.currentTimeMillis())
+                            })
+                            tracks.forEachIndexed { index, track ->
+                                db.insertOrThrow("playlist_tracks", null, trackValues(track).apply {
+                                    put("playlist_id", id)
+                                    put("position", index)
+                                })
+                            }
+                            existing[key] = SavedPlaylist(name, tracks)
+                            break
+                        }
+                        if (matchByName.tracks.map(Track::libraryIdentity) == members) break
+                        val ending = if (suffix == 1) " (backup)" else " (backup $suffix)"
+                        name = playlist.name.take(60 - ending.length) + ending
+                        suffix++
+                    }
+                }
+                db.setTransactionSuccessful()
+            } finally { db.endTransaction() }
+            refreshCollection()
+        }}
+    }
+
+    private fun refreshCollection() {
+        favorites = readTracks("favorites", "saved_at DESC")
+        history = readTracks("history", "played_at DESC", 200)
+        playlists = readPlaylists()
     }
 
     suspend fun setRating(album: Album, rating: Int) {
@@ -276,8 +360,6 @@ class LibraryCollections private constructor(context: Context) {
         }
         return names.map { (id, name) -> SavedPlaylist(name, tracksByPlaylist[id].orEmpty()) }
     }
-
-    private data class CollectionSnapshot(val favorites:List<Track>,val history:List<Track>,val playlists:List<SavedPlaylist>)
 
     private fun trackValues(track: Track) = ContentValues().apply {
         put("uri", safeStoredTrackUri(track.uri)); put("media_id", track.id); put("title", track.title)

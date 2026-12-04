@@ -30,6 +30,8 @@ internal fun SharedCollectionScreen(
     onPlay: (List<Int>, Int, Long) -> Unit,
     onClose: () -> Unit,
     allowDownloads: Boolean = false,
+    offlineIds: Set<String> = emptySet(),
+    onOffline: (CollectionPlaylist) -> Unit = {},
 ) {
     var tab by remember { mutableStateOf("Biblioteca") }
     var editor by remember { mutableStateOf(false) }
@@ -175,8 +177,8 @@ internal fun SharedCollectionScreen(
                                 }
                                 CollectionButton("Tocar", playlist.trackIds.isNotEmpty()) { onPlay(playlist.trackIds, 0, 0L) }
                                 CollectionButton("Editar", !collection.isPending("playlist", playlist.id)) { edit(playlist) }
-                                if (allowDownloads) CollectionButton(if (playlist.id in collection.pinned) "Parar sincronização offline" else "Manter offline") {
-                                    collection.toggleOffline(playlist.id)
+                                if (allowDownloads) CollectionButton(if (playlist.id in offlineIds) "Parar sincronização offline" else "Manter offline") {
+                                    onOffline(playlist)
                                 }
                             }
                         }

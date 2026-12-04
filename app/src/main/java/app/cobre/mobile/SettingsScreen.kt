@@ -297,10 +297,10 @@ fun SettingsPage(settings:MobileSettings,folderUri:String?,desktopStatus:String,
                         CobreCard{CobreActionRow(Icons.Default.Devices,"Cobre ID e aparelhos","Conta, Desktop, TV e conexão fora de casa pela VPN",onClick=onOpenAccount)}
                     }
                     SettingsCategory.Backup->{
-                        CobreSectionLabel("Backup de configurações",Modifier.padding(top=6.dp))
+                        CobreSectionLabel("Backup e recuperação",Modifier.padding(top=6.dp))
                         CobreCard{Column(Modifier.padding(vertical=10.dp)){
-                            Text("Salva aparência, vinil, cores da capa, barra de progresso, ajustes de áudio, e-mail e endereços do Cobre Server e Desktop em um arquivo que você pode guardar e importar depois.",color=CobreColors.Pedra,style=MaterialTheme.typography.bodySmall)
-                            Text("Senhas, tokens, autorizações, permissões de pasta e músicas baixadas ficam fora do arquivo. Após restaurar, entre no Cobre ID e conceda novamente o acesso à pasta, se usar uma.",color=CobreColors.Pedra,style=MaterialTheme.typography.bodySmall,modifier=Modifier.padding(top=6.dp))
+                            Text("Guarde preferências, playlists locais, favoritos, histórico e as seleções de Manter offline.",color=CobreColors.Pedra,style=MaterialTheme.typography.bodySmall)
+                            Text("Para recuperar as músicas, selecione sua pasta ou vincule o mesmo computador. Os downloads voltam pelo Wi-Fi.",color=CobreColors.Pedra,style=MaterialTheme.typography.bodySmall,modifier=Modifier.padding(top=6.dp))
                             Row(Modifier.fillMaxWidth().padding(top=10.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
                                 CobreSecondaryButton("Exportar",enabled=!backupBusy,modifier=Modifier.weight(1f),onClick=onExportBackup)
                                 CobreSecondaryButton("Importar",enabled=!backupBusy,modifier=Modifier.weight(1f)){confirmImportBackup=true}
@@ -342,7 +342,7 @@ fun SettingsPage(settings:MobileSettings,folderUri:String?,desktopStatus:String,
     )
     if(confirmImportBackup)AlertDialog(
         onDismissRequest={confirmImportBackup=false},
-        title={Text("Importar configurações?")},
+        title={Text("Restaurar backup?")},
         text={Text("As preferências atuais serão substituídas. Senhas, tokens e permissões da pasta não entram no arquivo. Se o e-mail ou servidor forem diferentes, a sessão atual será encerrada por segurança.")},
         confirmButton={TextButton(onClick={confirmImportBackup=false;onImportBackup()}){Text("Escolher backup",color=MaterialTheme.colorScheme.primary)}},
         dismissButton={TextButton(onClick={confirmImportBackup=false}){Text("Cancelar",color=Tx)}},

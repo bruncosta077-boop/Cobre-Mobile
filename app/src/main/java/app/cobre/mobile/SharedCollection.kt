@@ -86,11 +86,6 @@ internal class SharedCollection(context: Context, identity: String) {
             JSONObject().put("name", name.trim()).put("trackIds", JSONArray(ids)))
     }
     fun deletePlaylist(playlist: CollectionPlaylist) = enqueue("playlist", playlist.id, playlist.version, JSONObject.NULL)
-    fun toggleOffline(id: String) {
-        pinned = if (id in pinned) pinned - id else pinned + id
-        save()
-    }
-
     fun clearOfflinePins() {
         pinned = emptySet()
         save()

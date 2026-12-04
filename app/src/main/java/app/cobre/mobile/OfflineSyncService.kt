@@ -78,16 +78,7 @@ internal fun DesktopPlaylist.offlineGroup() =
 internal class OfflinePins private constructor(context: Context) {
     private val prefs = context.getSharedPreferences("cobre-offline-pins", Context.MODE_PRIVATE)
     var libraries by mutableStateOf(prefs.all.mapNotNull { (key, value) ->
-        runCatching {
-            val rows = JSONArray(value as String)
-            key to List(rows.length()) { index ->
-                val row = rows.getJSONObject(index)
-                OfflineGroup(
-                    OfflineGroupKind.valueOf(row.getString("kind")), row.getString("id"),
-                    row.getString("title"), row.getJSONArray("tracks").trackIds(), row.optBoolean("smart"),
-                )
-            }
-        }.getOrNull()
+        runCatching { key to readOfflineGroups(JSONArray(value as String)) }.getOrNull()
     }.toMap())
         private set
 
@@ -98,27 +89,30 @@ internal class OfflinePins private constructor(context: Context) {
         val current = groups(library)
         val existing = current.any { it.key == group.key }
         if (!existing && current.size >= MAX_GROUPS) return false
-        save(library, if (existing) current.filterNot { it.key == group.key } else current + group)
+        save(library.key, if (existing) current.filterNot { it.key == group.key } else current + group)
         return true
     }
 
     @Synchronized
-    fun syncShared(library: OfflineLibrary, ids: Set<String>, playlists: List<CollectionPlaylist>): Boolean {
-        val current = groups(library)
-        val shared = current.filter { it.kind == OfflineGroupKind.SharedPlaylist }.associateBy { it.id }
-        val listById = playlists.associateBy { it.id }
-        val next = current.filter { it.kind != OfflineGroupKind.SharedPlaylist } + ids.mapNotNull { id ->
-            shared[id] ?: listById[id]?.let { OfflineGroup(OfflineGroupKind.SharedPlaylist, id, it.name, it.trackIds) }
-        }
-        val added = next.any { group -> current.none { it.key == group.key } }
-        save(library, next)
-        return added
+    fun merge(key: String, incoming: List<OfflineGroup>): Boolean {
+        require(key.matches(catalogEditionId)) { "Biblioteca offline inválida no backup." }
+        val current = libraries[key].orEmpty()
+        val next = (current + incoming).distinctBy(OfflineGroup::key)
+        require(next.size <= MAX_GROUPS) { "O limite de coleções offline seria excedido." }
+        save(key, next)
+        return next.size > current.size
+    }
+
+    @Synchronized
+    fun validateMerge(key: String, incoming: List<OfflineGroup>) {
+        val count = (libraries[key].orEmpty() + incoming).distinctBy(OfflineGroup::key).size
+        require(count <= MAX_GROUPS) { "O limite de coleções offline seria excedido." }
     }
 
     @Synchronized
     fun refresh(library: OfflineLibrary, previous: List<OfflineGroup>, updated: Map<String, OfflineGroup>) {
         val before = previous.associateBy(OfflineGroup::key)
-        save(library, groups(library).map { if (before[it.key] == it) updated[it.key] ?: it else it })
+        save(library.key, groups(library).map { if (before[it.key] == it) updated[it.key] ?: it else it })
     }
 
     @Synchronized
@@ -127,30 +121,51 @@ internal class OfflinePins private constructor(context: Context) {
         libraries = emptyMap()
     }
 
-    private fun save(library: OfflineLibrary, groups: List<OfflineGroup>) {
-        val current = groups.map { it.copy(trackIds = it.trackIds.take(MAX_TRACKS)) }
-        if (current == groups(library)) return
+    private fun save(key: String, groups: List<OfflineGroup>) {
+        val current = groups.map { it.copy(trackIds = it.trackIds.take(MAX_OFFLINE_GROUP_TRACKS)) }
+        if (current == libraries[key].orEmpty()) return
         if (current.isEmpty()) {
-            check(prefs.edit().remove(library.key).commit()) { "Não foi possível salvar as coleções offline." }
-            libraries = libraries - library.key
+            check(prefs.edit().remove(key).commit()) { "Não foi possível salvar as coleções offline." }
+            libraries = libraries - key
         } else {
-            val rows = JSONArray(current.map { group ->
-                JSONObject().put("kind", group.kind.name).put("id", group.id).put("title", group.title)
-                    .put("tracks", JSONArray(group.trackIds)).put("smart", group.smart)
-            })
-            check(prefs.edit().putString(library.key, rows.toString()).commit()) { "Não foi possível salvar as coleções offline." }
-            libraries = libraries + (library.key to current)
+            check(prefs.edit().putString(key, current.toBackupRows().toString()).commit()) {
+                "Não foi possível salvar as coleções offline."
+            }
+            libraries = libraries + (key to current)
         }
     }
 
     companion object {
-        private const val MAX_GROUPS = 100
-        private const val MAX_TRACKS = 4_000
+
         private var instance: OfflinePins? = null
 
         @Synchronized
         fun get(context: Context): OfflinePins = instance ?: OfflinePins(context.applicationContext).also { instance = it }
     }
+}
+
+private const val MAX_GROUPS = 100
+private const val MAX_OFFLINE_GROUP_TRACKS = 4000
+
+internal fun List<OfflineGroup>.toBackupRows() = JSONArray(map { group ->
+    JSONObject().put("kind", group.kind.name).put("id", group.id).put("title", group.title)
+        .put("tracks", JSONArray(group.trackIds)).put("smart", group.smart)
+})
+
+internal fun readOfflineGroups(rows: JSONArray): List<OfflineGroup> {
+    require(rows.length() <= MAX_GROUPS) { "O backup contém coleções offline demais." }
+    return List(rows.length()) { index ->
+        val row = rows.getJSONObject(index)
+        val ids = row.getJSONArray("tracks")
+        val id = row.getString("id")
+        require(id.isNotBlank() && id.length <= 2048 && ids.length() <= MAX_OFFLINE_GROUP_TRACKS) {
+            "Coleção offline inválida no backup."
+        }
+        OfflineGroup(
+            OfflineGroupKind.valueOf(row.getString("kind")), id,
+            row.getString("title").take(512), ids.trackIds(), row.optBoolean("smart"),
+        )
+    }.distinctBy(OfflineGroup::key)
 }
 
 private fun JSONArray.trackIds() = List(length()) { optInt(it, -1) }.filter { it >= 0 }
@@ -161,8 +176,9 @@ internal object OfflineJobs {
 
     fun schedule(context: Context, immediate: Boolean) {
         val scheduler = context.getSystemService(JobScheduler::class.java)
-        if (scheduler.getPendingJob(PERIODIC) == null) scheduler.schedule(job(context, PERIODIC))
-        if (immediate) scheduler.schedule(job(context, REFRESH))
+        val firstSchedule = scheduler.getPendingJob(PERIODIC) == null
+        if (firstSchedule) scheduler.schedule(job(context, PERIODIC))
+        if (immediate || firstSchedule) scheduler.schedule(job(context, REFRESH))
     }
 
     fun cancel(context: Context) {
