@@ -1,5 +1,10 @@
 # Cobre Mobile — status
 
+## 0.65.0 — Correções compartilhadas
+
+- Em **Revisar biblioteca → Sincronizar**, habilite o envio de datas, numeração e capas vinculadas ao computador pareado.
+- Alterações e restaurações seguintes são enviadas pelo mesmo Cobre ID. Requer Server 1.11.0 e Desktop 3.36.0.
+
 ## 0.64.0 — Revisão da biblioteca
 
 - A revisão concentra anos, numeração, capas e possíveis cópias. Edições e discos múltiplos são avaliados sem juntar arquivos automaticamente.

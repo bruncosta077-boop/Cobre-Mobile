@@ -18,6 +18,7 @@ data class Track(
     val displayName: String = "",
     val folderKey: String? = null,
     val albumEditionId: String? = null,
+    val coverRevision: String? = null,
 )
 private val versionedStream = Regex("/v1/tracks/(\\d+)/stream")
 internal fun Uri.desktopStreamId(): Int? = if (scheme == "http" && userInfo == null && query == null && fragment == null &&
@@ -40,6 +41,7 @@ internal fun Track.withRemoteSource(remote: Track): Track = copy(
     uri = remote.uri,
     desktopHostId = remote.desktopHostId,
     albumEditionId = remote.albumEditionId ?: albumEditionId,
+    coverRevision = remote.coverRevision,
     albumArtist = if (albumArtist.isBlank() || albumArtist == artist) remote.albumArtist else albumArtist,
     discNumber = discNumber.takeIf { it > 0 } ?: remote.discNumber,
 )

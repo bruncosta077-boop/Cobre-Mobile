@@ -1,5 +1,10 @@
 # Histórico de versões — Cobre Mobile
 
+## 0.65.0 — Correções compartilhadas
+
+- Datas, numeração e capas corrigidas no Mobile podem ser compartilhadas pela Conta Cobre. Abra **Revisar biblioteca** e toque em **Sincronizar**.
+- Alterações seguintes e o desfazer são sincronizados com a biblioteca autorizada. Requer Cobre Server 1.11.0 e Cobre Desktop 3.36.0.
+
 ## 0.64.0 — Revisão da biblioteca
 
 - Abra **Revisar biblioteca** no menu de ordenação dos álbuns ou em **Configurações → Biblioteca**. O painel reúne anos e numerações pendentes, capas ausentes após verificação e possíveis cópias.

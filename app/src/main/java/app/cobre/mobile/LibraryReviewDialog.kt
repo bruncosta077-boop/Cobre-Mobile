@@ -64,6 +64,8 @@ internal fun LibraryReviewDialog(
     desktopOrigin: String,
     desktopHostId: String?,
     desktopToken: String?,
+    syncStatus: String,
+    onShare: (() -> Unit)?,
     onApply: suspend (List<AlbumReviewProposal>) -> Unit,
     onUndo: suspend () -> Unit,
     onOpen: (Album) -> Unit,
@@ -145,6 +147,13 @@ internal fun LibraryReviewDialog(
                 Text(albums.size.toString() + " álbuns na biblioteca", style = MaterialTheme.typography.bodySmall, color = Mu)
                 CobreSegmented(ReviewSection.entries.map { it.label }, section.ordinal, Modifier.padding(top = 12.dp, bottom = 10.dp)) {
                     if (!busy) { section = ReviewSection.entries[it]; message = "" }
+                }
+            }
+            if (shownProposals == null && onShare != null) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(syncStatus.ifBlank { "Correções deste computador" }, Modifier.weight(1f), color = Mu,
+                        style = MaterialTheme.typography.bodySmall)
+                    TextButton(enabled = !busy, onClick = onShare) { Text("Sincronizar") }
                 }
             }
             if (busy) {

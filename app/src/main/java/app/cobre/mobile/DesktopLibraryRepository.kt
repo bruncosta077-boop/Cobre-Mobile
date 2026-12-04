@@ -153,7 +153,8 @@ class DesktopLibraryRepository {
             row.optString("album").takeIf(String::isNotBlank) ?: "Sem álbum",
             row.optInt("trackNumber").coerceAtLeast(0), row.optInt("discNumber").coerceIn(0, 9999),
             row.optLong("durationSeconds").coerceAtLeast(0) * 1_000L, row.optInt("year").coerceAtLeast(0),
-            desktopHostId = hostId, albumEditionId = row.optString("albumEditionId", "").takeIf(catalogEditionId::matches))
+            desktopHostId = hostId, albumEditionId = row.optString("albumEditionId", "").takeIf(catalogEditionId::matches),
+            coverRevision = row.optString("coverRevision").takeIf(catalogEditionId::matches))
     }
 
     private fun readPlaylists(rows: JSONArray?, tracks: List<Track>): List<DesktopPlaylist> {
@@ -232,7 +233,9 @@ class DesktopLibraryRepository {
             if (it.startsWith("/v1/tracks/") && it.endsWith("/stream")) it.removeSuffix("/stream") + "/cover"
             else it.replaceFirst("/stream/", "/cover/")
         }
-        return stream.buildUpon().encodedPath(path).build()
+        return stream.buildUpon().encodedPath(path).apply {
+            track.coverRevision?.takeIf(catalogEditionId::matches)?.let { appendQueryParameter("rev", it) }
+        }.build()
     }
 
     private data class Address(val origin: String, val token: String)

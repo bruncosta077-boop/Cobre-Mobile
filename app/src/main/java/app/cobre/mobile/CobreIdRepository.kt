@@ -53,6 +53,16 @@ class CobreIdRepository(context: Context) {
         requestBlocking("/v1/collection", "POST", body.put("hostId", host).put("grantId", grant))
     }
 
+    internal suspend fun exchangeLibraryEdits(host: String, grant: String, body: JSONObject): JSONObject = withContext(Dispatchers.IO) {
+        check(hasSavedSession && desktopHostId() == host && desktopGrantId() == grant) { "Conecte a biblioteca à Conta Cobre." }
+        try {
+            requestBlocking("/v1/library-edits", "POST", body.put("hostId", host).put("grantId", grant))
+        } catch (error: CobreIdException) {
+            if (error.statusCode == 404) throw CobreIdException("Atualize o Cobre Server para compartilhar correções.")
+            throw error
+        }
+    }
+
     fun saveServerUrl(value: String) {
         prefs.edit().putString("server_url", normalizeUrl(value)).apply()
     }

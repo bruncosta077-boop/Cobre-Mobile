@@ -415,6 +415,24 @@ class MainActivity:ComponentActivity(){
             SharedCollection(context, "$collectionOrigin|${account.email}|$collectionHost|$collectionGrant")
         else null
     }
+    val editSync = remember(collectionOrigin, account.email, collectionHost) {
+        if (collectionOrigin.isNotBlank() && account.email.isNotBlank() && collectionHost != null)
+            LibraryEditSync(context, "$collectionOrigin|${account.email}|$collectionHost") else null
+    }
+    val coverEditRevision by CoverArtworkEvents.revision.collectAsState()
+    val editSyncAccount = account.signedIn || account.sessionSaved
+    LaunchedEffect(editSync, editSync?.requested, editSync?.enabled, editSyncAccount, collectionGrant,
+        corrections, coverEditRevision, IdentityKey(desktopTracks)) {
+        if (editSync != null && editSync.enabled && editSyncAccount && collectionHost != null && collectionGrant != null) {
+            delay(250)
+            while (true) {
+                editSync.sync(collectionHost, desktopTracks, corrections, correctionsStore, coverArtwork) {
+                    accountRepo.exchangeLibraryEdits(collectionHost, collectionGrant, it)
+                }
+                delay(30_000)
+            }
+        }
+    }
     var showSharedCollection by remember(shared) { mutableStateOf(false) }
     BackHandler(enabled = page == Page.Collections && showSharedCollection && !fullPlayer) { showSharedCollection = false }
     val canSyncCollection = account.signedIn || account.sessionSaved
@@ -633,6 +651,7 @@ class MainActivity:ComponentActivity(){
 
         LibraryReviewDialog(allTracks.orEmpty(), libraryReview, reviewUndoAvailable, desktopOrigin,
             accountRepo.desktopHostId(), accountRepo.currentDesktopGrantToken(),
+            editSync?.status.orEmpty(), editSync?.takeIf { editSyncAccount && collectionGrant != null }?.let { sync -> { sync.enable() } },
             onApply = { approved ->
                 val edits = approved.flatMap { it.changes.entries }.associate { it.key to it.value }
                 val covers = approved.mapNotNull { proposal -> proposal.cover?.let { proposal.album.key to it } }.toMap()

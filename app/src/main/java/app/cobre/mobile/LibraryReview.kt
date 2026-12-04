@@ -188,7 +188,7 @@ internal class LibraryReview(
                 val origin = Uri.parse(desktopOrigin)
                 if (token.isNullOrBlank() || desktopHostId.isNullOrBlank() || track.desktopHostId != desktopHostId ||
                     uri.host != origin.host || uri.port != origin.port || uri.scheme != origin.scheme ||
-                    uri.query != null || uri.userInfo != null || uri.path?.startsWith("/v1/tracks/") != true
+                    (uri.queryParameterNames - "rev").isNotEmpty() || uri.userInfo != null || uri.path?.startsWith("/v1/tracks/") != true
                 ) return@withContext ReviewCoverStatus.Unavailable
                 runLookup {
                     val connection = (URL(uri.toString()).openConnection() as HttpURLConnection).apply {
