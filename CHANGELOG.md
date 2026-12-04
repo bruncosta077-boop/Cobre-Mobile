@@ -1,5 +1,10 @@
 # Histórico de versões — Cobre Mobile
 
+## 0.67.0 — Playlists inteligentes
+
+- As playlists inteligentes do Cobre Desktop aparecem em **Playlists do computador**, com a ordem calculada pelo Desktop.
+- A seção atualiza automaticamente enquanto aberta. Uma playlist em exibição acompanha as mudanças sem fechar a lista. Requer Cobre Desktop 3.37.0 para o compartilhamento inteligente.
+
 ## 0.66.0 — Cobre Jam
 
 - Em **Conexões → Cobre Jam**, leia o QR da TV ou digite o código para entrar como convidado, sem login adicional. Busque faixas e acompanhe a fila no celular.

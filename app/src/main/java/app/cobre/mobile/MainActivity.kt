@@ -357,7 +357,7 @@ class MainActivity:ComponentActivity(){
                 val origin=runCatching{desktopLibrary.cacheOrigin(address)}.getOrNull()
                 val grantId=accountRepo.desktopGrantId()
                 val cacheKey=if(origin!=null&&!grantId.isNullOrBlank())DesktopCatalogCache.key(origin,grantId)else null
-                desktopStatus="Conectando ao Cobre Desktop…"
+                if (desktopCatalogResponseMs == null) desktopStatus="Conectando ao Cobre Desktop…"
                 try{
                     val validToken=if(accountRepo.desktopGrantId()!=null)accountRepo.ensureDesktopGrantToken()else grantToken
                     val hostId = accountRepo.desktopHostId().takeIf { validToken != null && account.signedIn }
@@ -374,11 +374,9 @@ class MainActivity:ComponentActivity(){
                 }catch(cancelled:CancellationException){
                     throw cancelled
                 }catch(error:Exception){
-                    desktopPlaylists = emptyList()
-                    desktopPlaylistsLimited = false
                     desktopCatalogResponseMs=null
                     val authorizationRejected=(error is DesktopLibraryException&&(error.statusCode==401||error.statusCode==403))||(error is CobreIdException&&(error.statusCode==401||error.statusCode==403))
-                    if(authorizationRejected){cacheKey?.let{runCatching{desktopCatalogCache.clear(it)}};desktopTracks=emptyList();desktopStatus=error.message?:"A autorização do computador foi recusada. Reconecte pelo QR."}
+                    if(authorizationRejected){desktopPlaylists=emptyList();desktopPlaylistsLimited=false;cacheKey?.let{runCatching{desktopCatalogCache.clear(it)}};desktopTracks=emptyList();desktopStatus=error.message?:"A autorização do computador foi recusada. Reconecte pelo QR."}
                     else{
                         val cached=cacheKey?.let{runCatching{desktopCatalogCache.read(it)}.getOrNull()}.orEmpty()
                             .map { it.copy(desktopHostId = accountRepo.desktopHostId()) }
@@ -387,6 +385,17 @@ class MainActivity:ComponentActivity(){
                     }
                 }
             }
+        }
+    }
+    LaunchedEffect(page == Page.Collections, accountSessionReady, settings.desktopUrl, desktopAuthorizationRevision) {
+        if (page != Page.Collections || !accountSessionReady || settings.desktopUrl.isNullOrBlank() ||
+            accountRepo.desktopGrantId() == null) return@LaunchedEffect
+        val lifecycle = (context as? androidx.lifecycle.LifecycleOwner)?.lifecycle
+        if (desktopCatalogResponseMs != null) desktopRefreshKey++
+        while (isActive) {
+            delay(30_000)
+            if (lifecycle?.currentState?.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) != false)
+                desktopRefreshKey++
         }
     }
     LaunchedEffect(account.signedIn,desktopCatalogResponseMs,playback.currentIndex,playback.playing){
@@ -521,7 +530,7 @@ class MainActivity:ComponentActivity(){
                     Page.Queue->QueuePage(playback,player,collections)
                     Page.Collections -> if (showSharedCollection && shared != null) {
                         SharedCollectionScreen(shared, sharedTracksForDisplay, sharedAlbumsForDisplay,
-                            desktopPlaylists.map { playlist -> CollectionPlaylist(playlist.id, playlist.name, playlist.tracks.mapNotNull(::sharedTrackId)) },
+                            desktopPlaylists.filterNot(DesktopPlaylist::smart).map { playlist -> CollectionPlaylist(playlist.id, playlist.name, playlist.tracks.mapNotNull(::sharedTrackId)) },
                             onPlay = { ids, index, position ->
                                 if (sharedTracks[ids.getOrNull(index)] == null) {
                                     Toast.makeText(context, "A faixa está indisponível nesta biblioteca.", Toast.LENGTH_SHORT).show()

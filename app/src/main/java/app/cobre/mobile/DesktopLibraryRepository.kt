@@ -11,7 +11,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /** Reads the Desktop's existing LAN library endpoint and produces streamable Media3 items. */
-data class DesktopPlaylist(val id: String, val name: String, val tracks: List<Track>, val missing: Int)
+data class DesktopPlaylist(val id: String, val name: String, val tracks: List<Track>, val missing: Int, val smart: Boolean = false)
 data class DesktopLibrarySnapshot(
     val tracks: List<Track>,
     val catalogResponseMs: Long,
@@ -170,7 +170,7 @@ class DesktopLibraryRepository {
                 if (id.isBlank() || name.isBlank() || !seen.add(id)) continue
                 val members = (0 until minOf(ids.length(), 2_000)).mapNotNull { byId[ids.optInt(it, -1)] }
                 val missing = row.optInt("missing").coerceIn(0, Int.MAX_VALUE - 2_000)
-                add(DesktopPlaylist(id, name, members, missing))
+                add(DesktopPlaylist(id, name, members, missing, smart = row.optBoolean("smart")))
             }
         }
     }

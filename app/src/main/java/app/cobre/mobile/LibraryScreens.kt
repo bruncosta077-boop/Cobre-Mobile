@@ -426,7 +426,7 @@ private fun AlbumCoverWithRepairMenu(album: Album, onRepair: () -> Unit, artwork
     onSharedCollection: () -> Unit,
 ) {
     val scope=rememberCoroutineScope()
-    var expandedPlaylist by remember { mutableStateOf<DesktopPlaylist?>(null) }
+    var expandedPlaylistId by remember { mutableStateOf<String?>(null) }
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(start=16.dp,end=12.dp,bottom=20.dp)){
         item { TextButton(onClick = onSharedCollection) { Text("Coleção Cobre ID") } }
         if (desktopPlaylists.isNotEmpty()) {
@@ -438,14 +438,14 @@ private fun AlbumCoverWithRepairMenu(album: Album, onRepair: () -> Unit, artwork
             }
             for (playlist in desktopPlaylists) {
                 item(key = "desktop-playlist:${playlist.id}") {
-                    val trackCount = "${playlist.tracks.size} faixas" +
+                    val trackCount = (if (playlist.smart) "Inteligente · " else "") + "${playlist.tracks.size} faixas" +
                         if (playlist.missing > 0) " · ${playlist.missing} indisponíveis" else ""
                     CollectionPlaylistRow(playlist.name, trackCount, playlist.tracks, { onPlayDesktopPlaylist(playlist.tracks, 0) },
                         onQueuePlaylist, onDownloadBatch, onOpen = {
-                            expandedPlaylist = if (expandedPlaylist === playlist) null else playlist
+                            expandedPlaylistId = if (expandedPlaylistId == playlist.id) null else playlist.id
                         })
                 }
-                if (expandedPlaylist === playlist) itemsIndexed(playlist.tracks, key = { index, _ -> "desktop:${playlist.id}:$index" }) { index, track ->
+                if (expandedPlaylistId == playlist.id) itemsIndexed(playlist.tracks, key = { index, _ -> "desktop:${playlist.id}:$index" }) { index, track ->
                     ListItem(
                         headlineContent = { Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         supportingContent = { Text(track.artist, maxLines = 1, overflow = TextOverflow.Ellipsis) },
