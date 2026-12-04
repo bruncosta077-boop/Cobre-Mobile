@@ -1,5 +1,11 @@
 # Cobre Mobile — status
 
+## 0.75.0 — Capas salvas na abertura
+
+- Miniaturas privadas com gravação atômica em segundo plano e limites de espaço e quantidade. A grade salva lê as capas em disco enquanto a conexão do Desktop é restabelecida.
+- O cache usa a versão da capa ou a data de modificação do arquivo. A biblioteca mantém a imagem original no player quando há uma versão maior disponível.
+- Com os mesmos 504 álbuns e 1.771 faixas no emulador, as quatro primeiras capas apareceram em aproximadamente 5,2 s nas duas versões. As capas do Desktop de teste reapareceram com o catálogo indisponível. Uma nova revisão de capa foi buscada após restabelecer a conexão.
+
 ## 0.74.0 — Biblioteca salva na abertura
 
 - Índice de álbuns local com gravação atômica, separado por pasta, permissão, conta e autorização do Desktop. O app verifica as fontes após exibir a grade salva.

@@ -1,5 +1,11 @@
 # Histórico de versões — Cobre Mobile
 
+## 0.75.0 — Capas salvas na abertura
+
+- As miniaturas já carregadas aparecem junto da biblioteca salva, inclusive as do Desktop pareado.
+- A gravação funciona em segundo plano. As miniaturas têm até 320 pixels e o cache ocupa até 24 MB, com limite de 12 MB em aparelhos com pouca memória.
+- Alterações de capa criam uma nova miniatura. As capas do Desktop ficam vinculadas à conta e à autorização do computador.
+
 ## 0.74.0 — Biblioteca salva na abertura
 
 - O app mostra a biblioteca salva assim que abre e atualiza as fontes em segundo plano.

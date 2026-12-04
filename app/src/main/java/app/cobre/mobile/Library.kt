@@ -100,7 +100,7 @@ class LocalLibrary(private val context: Context) {
             MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST,
             MediaStore.Audio.Media.ALBUM_ARTIST, MediaStore.Audio.Media.ALBUM, MediaStore.Audio.Media.TRACK,
             MediaStore.Audio.Media.DURATION, MediaStore.Audio.Media.YEAR, MediaStore.Audio.Media.DISPLAY_NAME, MediaStore.MediaColumns.RELATIVE_PATH,
-            MediaStore.MediaColumns.VOLUME_NAME,
+            MediaStore.MediaColumns.VOLUME_NAME, MediaStore.MediaColumns.DATE_MODIFIED,
         )
         val treeId = folderUri?.let {
             require(it.authority == "com.android.externalstorage.documents") { "Selecione uma pasta do armazenamento do celular ou do cartão SD." }
@@ -135,6 +135,7 @@ class LocalLibrary(private val context: Context) {
             val yearIndex = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.YEAR)
             val folderIndex = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.RELATIVE_PATH)
             val volumeIndex = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.VOLUME_NAME)
+            val modifiedIndex = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_MODIFIED)
             fun value(raw: String?, fallback: String) = if (raw.isNullOrBlank() || raw == "<unknown>") fallback else raw.trim()
             while (cursor.moveToNext()) {
                 val id = cursor.getLong(idIndex)
@@ -152,6 +153,7 @@ class LocalLibrary(private val context: Context) {
                     value(cursor.getString(albumIndex), "Sem álbum"), rawTrack % 1000, disc,
                     cursor.getLong(durationIndex).coerceAtLeast(0), cursor.getInt(yearIndex).coerceAtLeast(0),
                     displayName = cursor.getString(nameIndex).orEmpty(),
+                    coverRevision = cursor.getLong(modifiedIndex).takeIf { it > 0 }?.toString(),
                     folderKey = folder.takeIf(String::isNotBlank)?.let {
                         "${cursor.getString(volumeIndex)}:$it"
                     },
@@ -165,7 +167,7 @@ class LocalLibrary(private val context: Context) {
     // Some audio containers are visible to the folder picker but absent from MediaStore.Audio.
     private suspend fun addFolderTracks(tree: Uri, rootId: String, indexed: Set<String>, tracks: MutableList<Track>) {
         val fields = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-            DocumentsContract.Document.COLUMN_MIME_TYPE)
+            DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_LAST_MODIFIED)
         val pending = ArrayDeque<String>().apply { add(rootId) }
         val visited = HashSet<String>()
         val audio = setOf("m4a","m4b","alac","mp3","mp2","flac","wav","ogg","oga","opus","aac","aif","aiff","aifc",
@@ -190,7 +192,8 @@ class LocalLibrary(private val context: Context) {
                     val artist = albumFolder.substringBeforeLast('/', "").substringAfterLast('/').ifBlank { "Artista desconhecido" }
                     tracks.add(Track(stableId, uri, name.substringBeforeLast('.'), artist, artist,
                         albumFolder.substringAfterLast('/').ifBlank { "Sem álbum" }, 0, disc, 0, 0, displayName = name,
-                        folderKey = "${id.substringBefore(':').let { if (it == "primary") MediaStore.VOLUME_EXTERNAL_PRIMARY else it.lowercase() }}:$folder"))
+                        folderKey = "${id.substringBefore(':').let { if (it == "primary") MediaStore.VOLUME_EXTERNAL_PRIMARY else it.lowercase() }}:$folder",
+                        coverRevision = cursor.getLong(3).takeIf { it > 0 }?.toString()))
                 }
             }
         }

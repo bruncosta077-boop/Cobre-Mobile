@@ -649,10 +649,19 @@ class MainActivity:ComponentActivity(){
     var selectedRecord by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     val motion = animationsEnabled()
     val coverLoader = remember { MobileCoverLoader(context, coverArtwork, desktopLibrary, accountRepo) }
+    val thumbnailAccess = remember(shelfScope.desktopAddress, shelfScope.host, shelfScope.grant,
+        shelfScope.server, shelfScope.email, desktopShelfAllowed) {
+        if (!desktopShelfAllowed || !shelfScope.paired) null
+        else runCatching { desktopLibrary.cacheOrigin(shelfScope.desktopAddress.orEmpty()) }.getOrNull()?.let { origin ->
+            DesktopThumbnailAccess(origin, shelfScope.host.orEmpty(), shelfScope.grant.orEmpty(),
+                shelfScope.server, shelfScope.email)
+        }
+    }
     CompositionLocalProvider(
         LocalMobileCoverLoader provides coverLoader,
         LocalCoverRevision provides coverEditRevision,
         LocalCoverAuthorization provides "${collectionGrant.orEmpty()}:$desktopAuthorizationRevision",
+        LocalDesktopThumbnailAccess provides thumbnailAccess,
     ) {
     AnimatedContent(
         targetState = fullPlayer && playback.hasItem,

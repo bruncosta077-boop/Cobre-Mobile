@@ -7,6 +7,7 @@ import android.os.CancellationSignal
 import android.util.LruCache
 import android.util.Size
 import androidx.compose.runtime.compositionLocalOf
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -17,11 +18,21 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.net.HttpURLConnection
 import java.net.URL
+import java.io.File
 import kotlin.coroutines.resume
 
 internal val LocalMobileCoverLoader = compositionLocalOf<MobileCoverLoader> { error("Cover loader unavailable") }
 internal val LocalCoverAuthorization = compositionLocalOf<String?> { null }
 internal val LocalCoverRevision = compositionLocalOf { 0 }
+internal val LocalDesktopThumbnailAccess = compositionLocalOf<DesktopThumbnailAccess?> { null }
+
+internal data class DesktopThumbnailAccess(
+    val origin: String,
+    val host: String,
+    val grant: String,
+    val server: String,
+    val email: String,
+)
 
 internal data class CoverRequest(
     val track: Track,
@@ -29,6 +40,7 @@ internal data class CoverRequest(
     val revision: Int,
     val authorization: String?,
     val allowRemote: Boolean,
+    val desktopAccess: DesktopThumbnailAccess?,
 )
 
 internal class MobileCoverLoader(
@@ -37,7 +49,9 @@ internal class MobileCoverLoader(
     private val desktop: DesktopLibraryRepository,
     private val account: CobreIdRepository,
 ) {
-    private val resolver = context.applicationContext.contentResolver
+    private val app = context.applicationContext
+    private val resolver = app.contentResolver
+    private val disk by lazy { AlbumThumbnailDiskCache.get(app) }
     private val lowRam = context.getSystemService(android.app.ActivityManager::class.java)?.isLowRamDevice == true
     private val requestKeys = LruCache<CoverRequest, String>(768)
     private val bitmaps = object : LruCache<String, Bitmap>((if (lowRam) 8 else 20) * 1024 * 1024) {
@@ -50,7 +64,7 @@ internal class MobileCoverLoader(
 
     fun cached(request: CoverRequest): Bitmap? = requestKeys.get(request)?.let(bitmaps::get)
 
-    fun preview(request: CoverRequest): Bitmap? = when (request.pixels) {
+    fun preview(request: CoverRequest): Bitmap? = cached(request.copy(allowRemote = false)) ?: when (request.pixels) {
         720 -> cached(request.copy(pixels = 320)) ?: cached(request.copy(pixels = 256))
         320 -> cached(request.copy(pixels = 256))
         else -> null
@@ -61,32 +75,62 @@ internal class MobileCoverLoader(
         val (track, pixels, revision, authorization, allowRemote) = request
         val custom = artwork.coverFile(track)
         val remote = if (custom == null) desktop.coverUri(track) else null
-        if (remote != null && !allowRemote) return@withContext null
         val source = when {
             custom != null -> "custom:${custom.absolutePath}:$revision"
             remote != null -> "remote:$authorization:$remote"
-            else -> "local:${track.uri}"
+            else -> "local:${track.uri}:${track.coverRevision.orEmpty()}"
         }
-        val key = "$source:$pixels"
-        val gate = if (remote == null) localReads else remoteReads
-        val locks = if (remote == null) localLocks else remoteLocks
+        val unversioned = custom == null && track.coverRevision.isNullOrBlank()
+        val key = if (!allowRemote && unversioned) "$source:$pixels:startup" else "$source:$pixels"
+        val diskName = thumbnailName(request, custom, remote)
+        val locks = if (remote != null && allowRemote) remoteLocks else localLocks
         val bitmap = locks[(key.hashCode() and Int.MAX_VALUE) % locks.size].withLock {
-            bitmaps.get(key) ?: gate.withPermit {
-                try {
+            bitmaps.get(key) ?: run {
+                val maxAge = if (allowRemote && unversioned) THUMBNAIL_MAX_AGE_MS else null
+                val saved = diskName?.let { localReads.withPermit { disk.read(it, maxAge) } }
+                val loaded = saved ?: try {
+                    val target = if (diskName != null) AlbumThumbnailDiskCache.EDGE else pixels
                     when {
-                        custom != null -> decodeSampledBitmap(custom.absolutePath, pixels)
-                        remote != null -> loadRemote(remote, pixels)
-                        else -> thumbnail(track.uri, pixels.coerceAtMost(520))
-                    }?.also { bitmaps.put(key, it) }
+                        custom != null -> localReads.withPermit { decodeSampledBitmap(custom.absolutePath, target) }
+                        remote != null -> if (allowRemote) remoteReads.withPermit { loadRemote(remote, target) } else null
+                        else -> localReads.withPermit { thumbnail(track.uri, target.coerceAtMost(520)) }
+                    }?.also { if (diskName != null) disk.saveLater(diskName, it) }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
                     null
                 }
+                loaded?.also { bitmaps.put(key, it) }
             }
         }
         if (bitmap != null) requestKeys.put(request, key)
         bitmap
+    }
+
+    private fun thumbnailName(request: CoverRequest, custom: File?, remote: Uri?): String? {
+        if (request.pixels !in 256..AlbumThumbnailDiskCache.EDGE) return null
+        val track = request.track
+        val identity = when {
+            custom != null -> "custom:${custom.absolutePath}:${custom.lastModified()}:${custom.length()}"
+            remote != null -> {
+                val access = request.desktopAccess ?: return null
+                if (track.desktopHostId != access.host || account.desktopHostId() != access.host ||
+                    account.desktopGrantId() != access.grant ||
+                    desktop.desktopTrackIdForRemotePlayback(track, access.origin) == null) return null
+                listOf("desktop", access.origin, access.host, access.grant, access.server, access.email, remote.toString())
+                    .joinToString("\u0000")
+            }
+            track.uri.scheme == "content" && hasAudioPermission() ->
+                "local:${track.uri}:${track.coverRevision.orEmpty()}"
+            else -> return null
+        }
+        return AlbumThumbnailDiskCache.name(identity)
+    }
+
+    private fun hasAudioPermission(): Boolean {
+        val permission = if (android.os.Build.VERSION.SDK_INT >= 33) android.Manifest.permission.READ_MEDIA_AUDIO
+            else android.Manifest.permission.READ_EXTERNAL_STORAGE
+        return ContextCompat.checkSelfPermission(app, permission) == android.content.pm.PackageManager.PERMISSION_GRANTED
     }
 
     private fun loadRemote(uri: Uri, pixels: Int): Bitmap? {
@@ -117,6 +161,10 @@ internal class MobileCoverLoader(
             null
         }
         continuation.resume(bitmap)
+    }
+
+    private companion object {
+        const val THUMBNAIL_MAX_AGE_MS = 24L * 60 * 60 * 1000
     }
 }
 

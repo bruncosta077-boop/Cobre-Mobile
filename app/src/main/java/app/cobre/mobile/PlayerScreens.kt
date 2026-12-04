@@ -523,9 +523,11 @@ internal fun Cover(track: Track?, modifier: Modifier = Modifier, pixels: Int = 7
 @Composable
 private fun coverRequest(track: Track?, pixels: Int, allowRemote: Boolean = true): CoverRequest? {
     val revision = LocalCoverRevision.current
-    val authorization = if (track?.isDesktopTrack() == true) LocalCoverAuthorization.current else null
-    return remember(track, pixels, revision, authorization, allowRemote) {
-        track?.let { CoverRequest(it, pixels, revision, authorization, allowRemote) }
+    val desktopTrack = track?.isDesktopTrack() == true
+    val authorization = if (desktopTrack) LocalCoverAuthorization.current else null
+    val desktopAccess = if (desktopTrack) LocalDesktopThumbnailAccess.current else null
+    return remember(track, pixels, revision, authorization, allowRemote, desktopAccess) {
+        track?.let { CoverRequest(it, pixels, revision, authorization, allowRemote, desktopAccess) }
     }
 }
 
