@@ -1,5 +1,22 @@
 # Cobre Mobile — roadmap de paridade com Desktop
 
+## Próximos pacotes
+
+### Biblioteca do celular no Cobre
+
+- Em **Conexões**, o Mobile ganha a opção **Compartilhar biblioteca** para selecionar as pastas disponíveis na rede local. A biblioteca compartilhada aparece como fonte no Desktop e pode ser usada para navegar por álbuns e tocar faixas.
+- O Cobre Server reconhece os aparelhos capazes de compartilhar uma biblioteca, associa a autorização à Conta Cobre e permite revogar o acesso. O áudio segue diretamente do celular ao aparelho que toca.
+- A primeira etapa usa Wi-Fi e um compartilhamento ativado no celular. A notificação indica que a biblioteca está disponível e permite encerrar a atividade. Validar reprodução com a tela apagada, impacto na bateria e o comportamento quando o Android encerra o serviço.
+- Critério inicial de pronto: abrir um álbum que só existe no celular, reproduzir e avançar a posição no Desktop com a tela do Android apagada, e encerrar o acesso pelo celular. Depois, avaliar suporte à TV e acesso pela VPN. Na TV, validar com o computador desligado.
+
+### Qualidade de transmissão por conexão
+
+- Mobile e TV terão as opções **Original**, **Automático** e **Economia** em Conexões. O modo automático preserva a qualidade da fonte quando o aparelho e a rede comportam a faixa e usa uma versão mais leve quando necessário.
+- O aparelho que compartilha a biblioteca prepara a versão adaptada. Começar no Desktop e retomar a faixa no mesmo ponto após falhas de rede. No Server, mostrar o perfil em uso e interrupções recentes.
+- Critério de pronto: tocar uma faixa pesada numa conexão limitada, verificar a recuperação sem reiniciar a música e confirmar a qualidade da fonte na rede local quando o aparelho for compatível.
+
+## Histórico de propostas
+
 ## 0.21.0 em desenvolvimento — controles de áudio
 
 - Perfis Plano, Rock, Metal, Voz e Jazz para o equalizador de cinco bandas; ajustes manuais continuam disponíveis.
