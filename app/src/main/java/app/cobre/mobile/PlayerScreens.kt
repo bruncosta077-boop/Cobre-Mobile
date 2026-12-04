@@ -506,9 +506,9 @@ private fun PlayerAction(icon: ImageVector, label: String, description: String, 
 }
 
 @Composable
-internal fun Cover(track: Track?, modifier: Modifier = Modifier, pixels: Int = 720) {
+internal fun Cover(track: Track?, modifier: Modifier = Modifier, pixels: Int = 720, allowRemote: Boolean = true) {
     val loader = LocalMobileCoverLoader.current
-    val request = coverRequest(track, pixels)
+    val request = coverRequest(track, pixels, allowRemote)
     var bitmap by remember(loader, request) { mutableStateOf(request?.let { loader.cached(it) ?: loader.preview(it) }) }
     LaunchedEffect(loader, request) {
         if (request != null) (loader.cached(request) ?: loader.load(request))?.let { bitmap = it }
@@ -521,11 +521,11 @@ internal fun Cover(track: Track?, modifier: Modifier = Modifier, pixels: Int = 7
 }
 
 @Composable
-private fun coverRequest(track: Track?, pixels: Int): CoverRequest? {
+private fun coverRequest(track: Track?, pixels: Int, allowRemote: Boolean = true): CoverRequest? {
     val revision = LocalCoverRevision.current
     val authorization = if (track?.isDesktopTrack() == true) LocalCoverAuthorization.current else null
-    return remember(track, pixels, revision, authorization) {
-        track?.let { CoverRequest(it, pixels, revision, authorization) }
+    return remember(track, pixels, revision, authorization, allowRemote) {
+        track?.let { CoverRequest(it, pixels, revision, authorization, allowRemote) }
     }
 }
 

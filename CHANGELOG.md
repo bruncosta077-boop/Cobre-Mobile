@@ -1,5 +1,11 @@
 # Histórico de versões — Cobre Mobile
 
+## 0.74.0 — Biblioteca salva na abertura
+
+- O app mostra a biblioteca salva assim que abre e atualiza as fontes em segundo plano.
+- A grade mantém a rolagem durante a troca. Ao tocar num álbum antes da atualização, o app abre as faixas assim que confirma o álbum na biblioteca.
+- O índice guarda metadados no armazenamento privado do app e respeita a pasta, a permissão de áudio e o acesso ao computador.
+
 ## 0.73.0 — Abertura e navegação mais rápidas
 
 - A biblioteca aparece assim que a primeira fonte está pronta. A manutenção dos downloads fica para depois da abertura e a restauração da fila roda em segundo plano.

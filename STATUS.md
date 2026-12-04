@@ -1,5 +1,11 @@
 # Cobre Mobile — status
 
+## 0.74.0 — Biblioteca salva na abertura
+
+- Índice de álbuns local com gravação atômica, separado por pasta, permissão, conta e autorização do Desktop. O app verifica as fontes após exibir a grade salva.
+- Abertura de álbuns e ações de reprodução usam apenas o catálogo atualizado.
+- Com a mesma coleção de 504 álbuns e 1.771 faixas no emulador, a mediana de cinco aberturas a frio caiu de 7,17 s para 5,16 s depois que o índice foi criado.
+
 ## 0.73.0 — Abertura e navegação mais rápidas
 
 - Catálogo inicial com menos etapas de processamento. A manutenção do cache offline e a preparação da fila restaurada ficam fora do carregamento da biblioteca. Uma sessão já em execução se reconecta imediatamente.

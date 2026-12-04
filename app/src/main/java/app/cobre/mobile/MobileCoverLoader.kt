@@ -28,6 +28,7 @@ internal data class CoverRequest(
     val pixels: Int,
     val revision: Int,
     val authorization: String?,
+    val allowRemote: Boolean,
 )
 
 internal class MobileCoverLoader(
@@ -57,9 +58,10 @@ internal class MobileCoverLoader(
 
     suspend fun load(request: CoverRequest): Bitmap? = withContext(Dispatchers.IO) {
         cached(request)?.let { return@withContext it }
-        val (track, pixels, revision, authorization) = request
+        val (track, pixels, revision, authorization, allowRemote) = request
         val custom = artwork.coverFile(track)
         val remote = if (custom == null) desktop.coverUri(track) else null
+        if (remote != null && !allowRemote) return@withContext null
         val source = when {
             custom != null -> "custom:${custom.absolutePath}:$revision"
             remote != null -> "remote:$authorization:$remote"

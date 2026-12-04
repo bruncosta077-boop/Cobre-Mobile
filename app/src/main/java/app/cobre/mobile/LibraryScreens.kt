@@ -145,6 +145,8 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 @Composable internal fun LibraryPage(tracks:List<Track>,library:LocalLibrary,catalog:State<LibraryCatalog?>,collections:LibraryCollections,offlineTracks:List<Track>,downloadMessage:String,downloadProgress:Int,activeDownload:String?,onDownload:(Track)->Unit,onDownloadBatch:(List<Track>,String)->Unit,tab:LibraryTab,query:String,selectedAlbum:()->Album?,artist:Artist?,source:LibrarySource,sourceCounts:Map<LibrarySource,Int>,desktopStatus:String,onOpenConnections:()->Unit,onSource:(LibrarySource)->Unit,onTab:(LibraryTab)->Unit,onAlbum:(Album)->Unit,onArtist:(Artist)->Unit,onBack:()->Unit,onPlay:(List<Track>,Int)->Unit,onQueue:(Track)->Unit,onSearchCovers:(Album)->Unit,onAlbumInfo:(Album)->Unit,onRepair:(Album)->Unit,currentUri:Uri?=null,albumGridState:LazyGridState=rememberLazyGridState(),albumLayout:MobileAlbumLayout=MobileAlbumLayout.Square,
     selectedRecord:String?=null,onRecordSelected:(String)->Unit={},albumOrder:AlbumOrder=AlbumOrder.Artist,
     onAlbumOrder:(AlbumOrder)->Unit={}, onReviewLibrary:()->Unit={},
+    savedShelf: StartupAlbumShelf? = null,
+    startupScope: StartupShelfScope,
     offlineAlbumAction:(Album)->OfflineGroupAction?={null}){
     val wide = LocalWideMobileLayout.current
     var pendingDates by androidx.compose.runtime.saveable.rememberSaveable(artist?.name) { mutableStateOf(false) }
@@ -155,6 +157,9 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
             { onSearchCovers(item) }, { onAlbumInfo(item) }, { onRepair(item) }, artwork, offlineAlbumAction(item))
     }
     val q=query.trim().lowercase()
+    val preview = savedShelf?.takeIf { source == LibrarySource.All && artist == null && tab == LibraryTab.Albums && q.isBlank() }
+    var pendingAlbumKey by remember(source, tab, q, startupScope) { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
     val trackSnapshotIdentity=IdentityKey(tracks)
     val filtered = if (q.isBlank()) tracks else produceState(tracks, trackSnapshotIdentity, q) {
         delay(100)
@@ -166,6 +171,17 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
         }
     }.value
     val currentCatalog = catalog.value?.takeIf { it.tracks === tracks }
+    LaunchedEffect(pendingAlbumKey, IdentityKey(currentCatalog), preview) {
+        val key = pendingAlbumKey ?: return@LaunchedEffect
+        val album = currentCatalog?.albums?.firstOrNull { it.key == key }
+        if (album != null) {
+            pendingAlbumKey = null
+            onAlbum(album)
+        } else if (preview == null && currentCatalog != null) {
+            pendingAlbumKey = null
+            Toast.makeText(context, "Este álbum saiu da biblioteca.", Toast.LENGTH_SHORT).show()
+        }
+    }
     val libraryViews = if (filtered === tracks) currentCatalog?.views
     else produceState<LibraryViews?>(null, IdentityKey(currentCatalog, filtered)) {
         value = withContext(Dispatchers.Default) {
@@ -198,10 +214,21 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
     }
     val browse: @Composable (Boolean, @Composable (Album) -> Modifier) -> Unit = { opening, artwork ->
         Column(Modifier.fillMaxSize()){
+            val counts = preview?.counts ?: sourceCounts
+            val openAlbum: (Album) -> Unit = { entry ->
+                if (preview == null) onAlbum(entry)
+                else {
+                    val live = currentCatalog?.albums?.firstOrNull { it.key == entry.key }
+                    if (live != null) onAlbum(live) else {
+                        pendingAlbumKey = entry.key
+                        Toast.makeText(context, "Abrindo álbum assim que a biblioteca atualizar.", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
             if (!wide) CobrePillRow(Modifier.padding(top=6.dp)){
                 LibrarySource.entries.forEach{item->
                     val icon=when(item){LibrarySource.All->Icons.Default.LibraryMusic;LibrarySource.Phone->Icons.Default.PhoneAndroid;LibrarySource.Desktop->Icons.Default.Computer;LibrarySource.Downloaded->Icons.Default.Download}
-                    CobrePill(item.label,sourceCounts[item]?:0,item==source,icon){onSource(item)}
+                    CobrePill(item.label,counts[item]?:0,item==source,icon){onSource(item)}
                 }
             }
             if(downloadMessage.isNotBlank()) CobreCard(Modifier.padding(start=16.dp,end=16.dp,top=if(wide)3.dp else 10.dp)){
@@ -222,30 +249,32 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
                     TextButton(onClick=onOpenConnections){Text(if(desktopConnected)"Conexão" else "Conectar",color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.SemiBold,maxLines=1)}
                 }
             }
-            val orderAction: (@Composable () -> Unit)? = if (tab == LibraryTab.Albums && !filtered.isEmpty()) {
-                { AlbumOrderMenu(albumOrder, onAlbumOrder, libraryViews?.pending?.size ?: 0, pendingDates, { pendingDates = it }, onReview = onReviewLibrary) }
+            val pendingCount = preview?.pending?.size ?: libraryViews?.pending?.size ?: 0
+            val orderAction: (@Composable () -> Unit)? = if (tab == LibraryTab.Albums && (preview != null || filtered.isNotEmpty())) {
+                { AlbumOrderMenu(albumOrder, onAlbumOrder, pendingCount, pendingDates, { pendingDates = it }, onReview = onReviewLibrary) }
             } else null
             CobreTabs(
                 listOf("Álbuns", "Artistas", "Faixas"), tab.ordinal,
                 if (!wide && orderAction == null) "${filtered.size} faixas" else null,
                 Modifier.padding(top = if (wide) 0.dp else 4.dp), compact = wide,
                 trailingAction = if (wide) {
-                    { WideLibraryActions(source, sourceCounts, desktopStatus, onSource, onOpenConnections, orderAction) }
+                    { WideLibraryActions(source, counts, desktopStatus, onSource, onOpenConnections, orderAction) }
                 } else orderAction,
             ) { onTab(LibraryTab.entries[it]) }
-            when{filtered.isEmpty()->EmptyState(Icons.Default.LibraryMusic,if(source==LibrarySource.Downloaded)"Nenhuma faixa baixada" else if(q.isBlank())"Sua biblioteca está vazia" else "Nada encontrado",if(source==LibrarySource.Downloaded)"Na aba Computador, abra Faixas e toque no ícone de download para ouvir sem conexão." else if(q.isBlank()&&desktopStatus.isNotBlank()&&!desktopStatus.startsWith("Computador conectado"))desktopStatus else if(q.isBlank())"Conecte o computador para acessar sua coleção, ou escolha uma pasta local nas configurações." else "Tente outro nome de faixa, álbum ou artista.",actionLabel=if(source==LibrarySource.Downloaded)"" else "Conectar computador",action=if(source==LibrarySource.Downloaded)null else onOpenConnections)
+            when{preview == null && filtered.isEmpty() && savedShelf != null->Loading("Atualizando sua biblioteca…")
+                preview == null && filtered.isEmpty()->EmptyState(Icons.Default.LibraryMusic,if(source==LibrarySource.Downloaded)"Nenhuma faixa baixada" else if(q.isBlank())"Sua biblioteca está vazia" else "Nada encontrado",if(source==LibrarySource.Downloaded)"Na aba Computador, abra Faixas e toque no ícone de download para ouvir sem conexão." else if(q.isBlank()&&desktopStatus.isNotBlank()&&!desktopStatus.startsWith("Computador conectado"))desktopStatus else if(q.isBlank())"Conecte o computador para acessar sua coleção, ou escolha uma pasta local nas configurações." else "Tente outro nome de faixa, álbum ou artista.",actionLabel=if(source==LibrarySource.Downloaded)"" else "Conectar computador",action=if(source==LibrarySource.Downloaded)null else onOpenConnections)
                 tab == LibraryTab.Albums -> {
                     val catalog = libraryViews
-                    val available = if (pendingDates) catalog?.pending else catalog?.albums(albumOrder)
+                    val available = if (pendingDates) preview?.pending ?: catalog?.pending else preview?.albums ?: catalog?.albums(albumOrder)
                     when {
                         available == null -> Loading("Organizando álbuns…")
-                        available.isEmpty() -> AlbumDateEmpty(pendingDates, catalog?.pending?.size ?: 0) { pendingDates = !pendingDates }
+                        available.isEmpty() -> AlbumDateEmpty(pendingDates, pendingCount) { pendingDates = !pendingDates }
                         albumLayout == MobileAlbumLayout.Records -> MobileRecordCarousel(
-                            available, selectedRecord, onRecordSelected, onAlbum,
-                            { onPlay(it, 0) }, { it.forEach(onQueue) }, onRepair, opening, artwork,
+                            available, selectedRecord, onRecordSelected, openAlbum,
+                            { onPlay(it, 0) }, { it.forEach(onQueue) }, onRepair, opening, artwork, preview != null,
                         )
-                        else -> AlbumGrid(available, onAlbum, { onPlay(it, 0) }, { it.forEach(onQueue) },
-                            currentUri, onRepair, albumGridState, albumLayout)
+                        else -> AlbumGrid(available, openAlbum, { onPlay(it, 0) }, { it.forEach(onQueue) },
+                            currentUri, onRepair, albumGridState, albumLayout, preview != null)
                     }
                 }
                 tab==LibraryTab.Artists->if(libraryViews==null)Loading("Organizando artistas…")else ArtistList(libraryViews.artists,onArtist)
@@ -425,7 +454,7 @@ private fun buildLibraryViews(library: LocalLibrary, albums: List<Album>): Libra
 }
 
 @OptIn(ExperimentalFoundationApi::class)
-@Composable internal fun AlbumGrid(albums:List<Album>,onClick:(Album)->Unit,onPlayAlbum:(List<Track>)->Unit={},onQueueAlbum:(List<Track>)->Unit={},playingUri:Uri?=null,onRepair:(Album)->Unit,state:LazyGridState=rememberLazyGridState(),layout:MobileAlbumLayout=MobileAlbumLayout.Square){
+@Composable internal fun AlbumGrid(albums:List<Album>,onClick:(Album)->Unit,onPlayAlbum:(List<Track>)->Unit={},onQueueAlbum:(List<Track>)->Unit={},playingUri:Uri?=null,onRepair:(Album)->Unit,state:LazyGridState=rememberLazyGridState(),layout:MobileAlbumLayout=MobileAlbumLayout.Square, preview:Boolean=false){
     val accent=MaterialTheme.colorScheme.primary
     val shape = if (layout == MobileAlbumLayout.Round) CircleShape else RoundedCornerShape(14.dp)
     val wide = LocalWideMobileLayout.current
@@ -441,15 +470,16 @@ private fun buildLibraryViews(library: LocalLibrary, albums: List<Album>): Libra
             var menu by remember{mutableStateOf(false)}
             val playing=playingUri!=null&&a.tracks.any{it.uri==playingUri}
             Box {
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).combinedClickable(onClick={onClick(a)},onLongClickLabel="Opções do álbum",onLongClick={menu=true}),horizontalAlignment=Alignment.CenterHorizontally) {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).combinedClickable(onClick={onClick(a)},onLongClickLabel="Opções do álbum",onLongClick=if(preview)null else ({menu=true})),horizontalAlignment=Alignment.CenterHorizontally) {
                     // Moldura de destaque no álbum que está tocando.
                     Box((if (wide) Modifier.widthIn(max = 126.dp) else Modifier).fillMaxWidth().aspectRatio(1f).then(if(playing)Modifier.border(1.5.dp,accent,shape).padding(3.dp) else Modifier)){
-                        Cover(a.tracks.first(),Modifier.fillMaxSize().clip(shape).border(1.dp,CobreColors.Linha,shape), pixels = coverPixels)
+                        Cover(a.tracks.first(),Modifier.fillMaxSize().clip(shape).border(1.dp,CobreColors.Linha,shape),
+                            pixels = coverPixels, allowRemote = !preview)
                     }
                     Text(a.title,color=CobreColors.Creme,maxLines=1,overflow=TextOverflow.Ellipsis,fontWeight=FontWeight.SemiBold,fontSize=if(wide)13.sp else 14.sp,textAlign=TextAlign.Center,modifier=Modifier.padding(top=if(wide)4.dp else 10.dp))
                     Text(buildString{append(a.artist);if(a.year>0)append(" · ${a.year}")}.uppercase(),color=CobreColors.Pedra,maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelSmall,fontSize=10.5.sp,textAlign=TextAlign.Center,modifier=Modifier.padding(top=2.dp))
                 }
-                AlbumLayoutMenu(menu, { menu = false }, a, onClick, onPlayAlbum, onQueueAlbum, onRepair)
+                if (!preview) AlbumLayoutMenu(menu, { menu = false }, a, onClick, onPlayAlbum, onQueueAlbum, onRepair)
             }
         }
     }

@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -125,25 +126,54 @@ class MainActivity:ComponentActivity(){
     var desktopRefreshKey by remember{mutableIntStateOf(0)}
     var desktopAuthorizationRevision by remember{mutableIntStateOf(0)}
     var librarySource by remember{mutableStateOf(LibrarySource.All)}
+    val shelfStore = remember { StartupAlbumShelfStore(context) }
+    val startupReady = remember { CompletableDeferred<Unit>() }
+    val shelfScope = StartupShelfScope(granted, folderUri, settings.desktopUrl, accountRepo.desktopHostId(),
+        accountRepo.desktopGrantId(), accountRepo.serverUrl, accountRepo.savedEmail, settings.albumOrder)
+    var savedStartupShelf by remember { mutableStateOf<StartupAlbumShelf?>(null) }
+    var desktopFirstCheck by remember(settings.desktopUrl, shelfScope.grant, desktopAuthorizationRevision) {
+        mutableStateOf(settings.desktopUrl.isNullOrBlank())
+    }
+    var desktopShelfAllowed by remember(settings.desktopUrl, shelfScope.grant, desktopAuthorizationRevision) {
+        mutableStateOf(true)
+    }
+    fun authorizeSavedDesktop() = desktopShelfAllowed && accountRepo.desktopGrantId() == shelfScope.grant &&
+        accountRepo.desktopHostId() == shelfScope.host && accountRepo.hasSavedSession &&
+        !accountRepo.currentDesktopGrantToken().isNullOrBlank()
+    LaunchedEffect(shelfScope) {
+        if (startupReady.isCompleted) return@LaunchedEffect
+        savedStartupShelf = shelfStore.read(shelfScope, ::authorizeSavedDesktop)
+        if (savedStartupShelf != null) {
+            withFrameNanos { }
+            withFrameNanos { }
+        }
+        startupReady.complete(Unit)
+    }
     val offlineTracks=offlineStore.tracks
     val correctionsStore = remember(context) { AlbumCorrections(context) }
     var corrections by remember { mutableStateOf<Map<String, TrackCorrection>>(emptyMap()) }
-    LaunchedEffect(correctionsStore) { corrections = correctionsStore.load() }
+    var correctionsReady by remember { mutableStateOf(false) }
+    LaunchedEffect(correctionsStore) {
+        startupReady.await()
+        corrections = correctionsStore.load()
+        correctionsReady = true
+    }
     var offlineReady by remember{mutableStateOf(false)}
     var offlineStorage by remember{mutableStateOf(OfflineStorageSummary(0,0,2L*1024*1024*1024))}
     LaunchedEffect(offlineStore){
+        startupReady.await()
         offlineStorage=offlineStore.load()
         offlineReady=true
         delay(4_000)
         offlineStore.cleanAbandonedDownloads()
     }
     LaunchedEffect(offlineTracks){if(offlineReady)offlineStorage=offlineStore.storageSummary()}
-    LaunchedEffect(collections){collections.load()}
+    LaunchedEffect(collections){startupReady.await();collections.load()}
     LaunchedEffect(IdentityKey(localTracks), settings.portableRestoreRevision) { collections.rebindPortableTracks(localTracks.orEmpty()) }
-    val catalogIdentity=IdentityKey(localTracks,offlineTracks,desktopTracks)
+    val catalogIdentity=IdentityKey(localTracks,offlineTracks,desktopTracks,corrections)
     val waitingForFirstSource = localTracks.isNullOrEmpty() && offlineTracks.isEmpty() && desktopTracks.isEmpty() &&
         (!offlineReady || localTracks == null)
-    val librarySnapshot by produceState<LibrarySnapshot?>(null, catalogIdentity, waitingForFirstSource, corrections) {
+    val liveSnapshot by produceState<Pair<IdentityKey, LibrarySnapshot>?>(null, catalogIdentity, waitingForFirstSource, corrections) {
         if (waitingForFirstSource) {
             value = null
             return@produceState
@@ -152,9 +182,10 @@ class MainActivity:ComponentActivity(){
         val remote = desktopTracks
         val edits = corrections
         value = withContext(Dispatchers.Default) {
-            buildLibrarySnapshot(local.orEmpty(), offlineTracks, remote, edits)
+            catalogIdentity to buildLibrarySnapshot(local.orEmpty(), offlineTracks, remote, edits)
         }
     }
+    val librarySnapshot = liveSnapshot?.second
     val rawTracks = librarySnapshot?.rawTracks
     val allTracks = librarySnapshot?.correctedTracks
     LaunchedEffect(IdentityKey(desktopTracks), offlineReady) {
@@ -167,7 +198,22 @@ class MainActivity:ComponentActivity(){
     val tracks = librarySnapshot?.tracksBySource?.get(librarySource)
     val sourceCounts = librarySnapshot?.sourceCounts.orEmpty()
     val libraryCatalog = rememberLibraryCatalog(tracks, library)
+    val currentCatalog = libraryCatalog.value?.takeIf { it.tracks === tracks }
+    val localSourcesReady = localTracks != null && offlineReady && correctionsReady
+    val currentShelfReady = currentCatalog != null && liveSnapshot?.first == catalogIdentity && localSourcesReady
+    val cachedShelf = savedStartupShelf?.takeIf {
+        it.scope == shelfScope && !(currentShelfReady && (!it.includesDesktop || desktopFirstCheck))
+    }
+    LaunchedEffect(savedStartupShelf, cachedShelf) {
+        if (savedStartupShelf != null && cachedShelf == null) savedStartupShelf = null
+    }
+    LaunchedEffect(librarySource, shelfScope, currentShelfReady, desktopFirstCheck, IdentityKey(currentCatalog)) {
+        if (librarySource == LibrarySource.All && currentShelfReady && desktopFirstCheck) {
+            shelfStore.save(shelfScope, currentCatalog.views, sourceCounts, ::authorizeSavedDesktop)
+        }
+    }
     LaunchedEffect(player) {
+        startupReady.await()
         withTimeoutOrNull(1_250) { snapshotFlow { libraryCatalog.value != null }.first { it } }
         withFrameNanos { }
         player.connect()
@@ -203,7 +249,7 @@ class MainActivity:ComponentActivity(){
     }
     val albumInfoRepository=remember{AlbumInfoRepository()}
     val libraryReview = remember { LibraryReview(context, library, albumInfoRepository, coverArtwork, desktopLibrary) }
-    val playback by player.state.collectAsState(); var account by remember{mutableStateOf(AccountUi(email=accountRepo.savedEmail,sessionSaved=accountRepo.hasSavedSession))}; val scope=rememberCoroutineScope()
+    val playback by player.state.collectAsState(); var account by remember{mutableStateOf(AccountUi(email=accountRepo.savedEmail))}; val scope=rememberCoroutineScope()
     var activeDownload by remember{mutableStateOf<String?>(null)}; var downloadProgress by remember{mutableIntStateOf(0)}; var downloadMessage by remember{mutableStateOf("")}
     var activeBatchLabel by remember{mutableStateOf<String?>(null)};var batchTotal by remember{mutableIntStateOf(0)};var batchFinished by remember{mutableIntStateOf(0)};var batchSucceeded by remember{mutableIntStateOf(0)};var downloadBatchJob by remember{mutableStateOf<Job?>(null)}
     var batchResult by remember{mutableStateOf<String?>(null)}
@@ -352,11 +398,12 @@ class MainActivity:ComponentActivity(){
             updateBusy=false
         }
     }
-    LaunchedEffect(Unit){if(!BuildConfig.PLAY_DISTRIBUTION){delay(1_250);checkForMobileUpdate(false);while(isActive){delay(60*60*1000L);checkForMobileUpdate(false)}}}
+    LaunchedEffect(Unit){if(!BuildConfig.PLAY_DISTRIBUTION){startupReady.await();delay(1_250);checkForMobileUpdate(false);while(isActive){delay(60*60*1000L);checkForMobileUpdate(false)}}}
     LaunchedEffect(Unit){
+        startupReady.await()
         if(!granted)askAudio.launch(permission)
-        if(accountRepo.hasSavedSession&&accountRepo.serverUrl.isNotBlank()){
-            account=account.copy(busy=true,message="Reconectando ao Cobre ID…")
+        if(withContext(Dispatchers.IO) { accountRepo.hasSavedSession } && accountRepo.serverUrl.isNotBlank()){
+            account=account.copy(busy=true,message="Reconectando ao Cobre ID…",sessionSaved=true)
             runCatching{accountRepo.restoreSession();sendMeasuredPresence(accountRepo,context,null);accountRepo.loadDevices()}
                 .onSuccess{account=AccountUi(true,accountRepo.savedEmail,it,message="Conta conectada.",sessionSaved=true)}
                 .onFailure{account=AccountUi(email=accountRepo.savedEmail,message=it.message?:"Sem conexão com o Cobre Server.",error=true,sessionSaved=accountRepo.hasSavedSession)}
@@ -364,6 +411,7 @@ class MainActivity:ComponentActivity(){
         accountSessionReady=true
     }
     LaunchedEffect(granted, folderUri, localRefreshKey) {
+        startupReady.await()
         try {
             localTracks = if (granted) library.load(folderUri?.let(Uri::parse)) else emptyList()
         } catch (cancelled: CancellationException) {
@@ -381,6 +429,7 @@ class MainActivity:ComponentActivity(){
     }
     LaunchedEffect(settings.desktopUrl,desktopRefreshKey,desktopAuthorizationRevision,accountSessionReady,account.email,account.signedIn){
         if(!accountSessionReady)return@LaunchedEffect
+        try {
         val address=settings.desktopUrl
         if(address.isNullOrBlank()){
             desktopPlaylists=emptyList();desktopPlaylistsLimited=false
@@ -405,6 +454,7 @@ class MainActivity:ComponentActivity(){
                         desktopLibrary.loadAuthorized(address,renewed.token,hostId,grantId)
                     }
                     val route=if(DesktopEndpoint.isTailscaleOrigin(address))"via VPN" else "na rede local"
+                    desktopShelfAllowed=true
                     desktopTracks=remote.tracks;desktopCatalogResponseMs=remote.catalogResponseMs;desktopStatus="Computador conectado $route · ${remote.tracks.size} faixas · catálogo respondeu em ${remote.catalogResponseMs} ms"
                     desktopPlaylists = remote.playlists
                     desktopPlaylistsLimited = remote.playlistsLimited
@@ -414,7 +464,15 @@ class MainActivity:ComponentActivity(){
                 }catch(error:Exception){
                     desktopCatalogResponseMs=null
                     val authorizationRejected=(error is DesktopLibraryException&&(error.statusCode==401||error.statusCode==403))||(error is CobreIdException&&(error.statusCode==401||error.statusCode==403))
-                    if(authorizationRejected){desktopPlaylists=emptyList();desktopPlaylistsLimited=false;cacheKey?.let{runCatching{desktopCatalogCache.clear(it)}};desktopTracks=emptyList();desktopStatus=error.message?:"A autorização do computador foi recusada. Reconecte pelo QR."}
+                    if(authorizationRejected){
+                        desktopShelfAllowed=false
+                        savedStartupShelf=null
+                        desktopPlaylists=emptyList();desktopPlaylistsLimited=false
+                        desktopTracks=emptyList()
+                        desktopStatus=error.message?:"A autorização do computador foi recusada. Reconecte pelo QR."
+                        shelfStore.invalidate()
+                        cacheKey?.let{runCatching{desktopCatalogCache.clear(it)}}
+                    }
                     else{
                         val cached=cacheKey?.let{runCatching{desktopCatalogCache.read(it)}.getOrNull()}.orEmpty()
                             .map { it.copy(desktopHostId = accountRepo.desktopHostId()) }
@@ -423,6 +481,9 @@ class MainActivity:ComponentActivity(){
                     }
                 }
             }
+        }
+        } finally {
+            if (isActive) desktopFirstCheck = true
         }
     }
     LaunchedEffect(page == Page.Collections, accountSessionReady, settings.desktopUrl, desktopAuthorizationRevision) {
@@ -630,9 +691,9 @@ class MainActivity:ComponentActivity(){
             Box(Modifier.weight(1f).fillMaxWidth()){
                 when(page){
                     Page.Library->when{
-                        tracks==null->Loading("Organizando sua biblioteca…")
-                        tracks.isNullOrEmpty()&&desktopStatus.startsWith("Conectando")->Loading("Conectando ao Cobre Desktop…")
-                        tracks.isNullOrEmpty()&&!granted->EmptyState(Icons.Default.LibraryMusic,"Sua música começa aqui","Conecte ao computador ou permita acesso ao áudio para usar a biblioteca deste aparelho."){askAudio.launch(permission)}
+                        tracks==null&&cachedShelf==null->Loading("Organizando sua biblioteca…")
+                        tracks.isNullOrEmpty()&&cachedShelf==null&&desktopStatus.startsWith("Conectando")->Loading("Conectando ao Cobre Desktop…")
+                        tracks.isNullOrEmpty()&&cachedShelf==null&&!granted->EmptyState(Icons.Default.LibraryMusic,"Sua música começa aqui","Conecte ao computador ou permita acesso ao áudio para usar a biblioteca deste aparelho."){askAudio.launch(permission)}
                         else->LibraryPage(tracks.orEmpty(),library,libraryCatalog,collections,offlineTracks,downloadMessage,downloadProgress,activeDownload,::downloadTrack,{list,label->downloadTracksBatch(list,label)},tab,query,{album},artist,librarySource,sourceCounts,desktopStatus,{navigateTo(Page.Account,false)},{librarySource=it},{tab=it;album=null;artist=null},{album=it},{artist=it},{album=null;artist=null},{list,index->
                             if(Build.VERSION.SDK_INT>=33&&ContextCompat.checkSelfPermission(context,Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
                             playAvailable(list,index,player::play)
@@ -642,7 +703,7 @@ class MainActivity:ComponentActivity(){
                                 settings.saveAlbumOrder(order)
                                 selectedRecord = null
                                 albumGridState.requestScrollToItem(0)
-                            }, onReviewLibrary = { reviewLibraryOpen = true },
+                            }, onReviewLibrary = { reviewLibraryOpen = true }, savedShelf = cachedShelf, startupScope = shelfScope,
                             offlineAlbumAction = { item ->
                                 pinnedLibrary?.host?.let(item::offlineGroup)?.let { group ->
                                     OfflineGroupAction(offlineLabel(groupsByKey[group.key], copiesById)) { toggleOfflineGroup(group) }

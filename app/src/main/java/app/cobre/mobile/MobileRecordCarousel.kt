@@ -89,6 +89,7 @@ internal fun MobileRecordCarousel(
     onRepair: (Album) -> Unit,
     opening: Boolean,
     artwork: @Composable (Album) -> Modifier,
+    preview: Boolean = false,
 ) {
     if (albums.isEmpty()) return
     val initialPage = remember(albums) { albums.indexOfFirst { it.key == selectedKey }.coerceAtLeast(0) }
@@ -153,7 +154,7 @@ internal fun MobileRecordCarousel(
                             }
                         },
                         onLongClickLabel = "Opções do álbum",
-                        onLongClick = { menu = true },
+                        onLongClick = if (preview) null else ({ menu = true }),
                     ),
                 ) {
                     val retract by animateFloatAsState(
@@ -172,8 +173,8 @@ internal fun MobileRecordCarousel(
                     }
                     Cover(album.tracks.firstOrNull(), Modifier.align(Alignment.CenterStart).then(artwork(album)).size(height)
                         .clip(shape).border(if (page == index) 1.5.dp else 1.dp, if (page == index) accent else CobreColors.Linha, shape),
-                        pixels = 320)
-                    AlbumLayoutMenu(menu, { menu = false }, album, { onSelection(it.key); onOpen(it) }, onPlay, onQueue, onRepair)
+                        pixels = 320, allowRemote = !preview)
+                    if (!preview) AlbumLayoutMenu(menu, { menu = false }, album, { onSelection(it.key); onOpen(it) }, onPlay, onQueue, onRepair)
                 }
             }
             Text(selected.title, color = CobreColors.Creme, style = titleStyle, fontWeight = FontWeight.SemiBold,
