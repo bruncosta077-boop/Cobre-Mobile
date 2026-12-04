@@ -1,5 +1,11 @@
 # Histórico de versões — Cobre Mobile
 
+## 0.71.0 — Biblioteca e navegação na horizontal
+
+- Em telas largas, a navegação fica na lateral e o cabeçalho e o mini player ficam compactos.
+- A grade ajusta o número e o tamanho das capas à tela. A página do álbum mostra a capa e as informações ao lado da lista de faixas.
+- Busca, fila e conexões ganham espaço. Os ajustes mostram as categorias lado a lado na horizontal.
+
 ## 0.70.0 — Player em paisagem
 
 - Na horizontal, o player lembra a tela cheia do Desktop. A capa ou o vinil fica à esquerda, com a faixa e a letra à direita.

@@ -122,19 +122,19 @@ import androidx.compose.ui.unit.sp
 /** Abas sublinhadas em cobre, com um texto opcional em mono à direita. */
 @Composable internal fun CobreTabs(
     items: List<String>, selected: Int, trailing: String?, modifier: Modifier = Modifier,
-    trailingAction: (@Composable () -> Unit)? = null, onSelect: (Int) -> Unit,
+    trailingAction: (@Composable () -> Unit)? = null, compact: Boolean = false, onSelect: (Int) -> Unit,
 ) {
     val accent = MaterialTheme.colorScheme.primary
-    Box(modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
+    Box(modifier.fillMaxWidth().padding(horizontal = if (compact) 11.dp else 18.dp)) {
         Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(1.dp).background(CobreColors.Linha))
         Row(verticalAlignment = Alignment.Bottom) {
             items.forEachIndexed { index, item ->
                 val on = index == selected
                 Column(
-                    Modifier.padding(end = 20.dp).width(IntrinsicSize.Max).heightIn(min = 48.dp).selectable(selected = on, role = Role.Tab) { onSelect(index) },
+                    Modifier.padding(end = if (compact) 13.dp else 20.dp).width(IntrinsicSize.Max).heightIn(min = 48.dp).selectable(selected = on, role = Role.Tab) { onSelect(index) },
                     verticalArrangement = Arrangement.Bottom,
                 ) {
-                    Text(item, color = if (on) CobreColors.Creme else CobreColors.Pedra, fontSize = 14.5.sp,
+                    Text(item, color = if (on) CobreColors.Creme else CobreColors.Pedra, fontSize = if (compact) 13.sp else 14.5.sp,
                         fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium, modifier = Modifier.padding(bottom = 10.dp))
                     Box(Modifier.height(2.dp).fillMaxWidth().background(if (on) accent else Color.Transparent, RoundedCornerShape(2.dp)))
                 }
@@ -161,18 +161,20 @@ import androidx.compose.ui.unit.sp
 
 /** Linha de ação: ícone em quadro, título, descrição e seta. A linha inteira é o botão. */
 @Composable internal fun CobreActionRow(icon: ImageVector, title: String, summary: String?, accentIcon: Boolean = false, onClick: () -> Unit) {
+    val compact = LocalWideMobileLayout.current
     val iconShape = RoundedCornerShape(10.dp)
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button, onClick = onClick)
-            .padding(vertical = 10.dp),
+        Modifier.fillMaxWidth().heightIn(min = if (compact) 48.dp else 56.dp).clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button, onClick = onClick)
+            .padding(vertical = if (compact) 5.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(34.dp).clip(iconShape).background(CobreColors.Rebaixado).border(1.dp, CobreColors.Linha, iconShape), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(if (compact) 29.dp else 34.dp).clip(iconShape).background(CobreColors.Rebaixado).border(1.dp, CobreColors.Linha, iconShape), contentAlignment = Alignment.Center) {
             Icon(icon, null, tint = if (accentIcon) MaterialTheme.colorScheme.primary else CobreColors.Pedra, modifier = Modifier.size(18.dp))
         }
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Text(title, color = CobreColors.Creme, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (!summary.isNullOrBlank()) Text(summary, color = CobreColors.Pedra, fontSize = 12.5.sp, lineHeight = 17.sp,
+            Text(title, color = CobreColors.Creme, fontSize = if (compact) 14.sp else 15.sp, lineHeight = if (compact) 18.sp else 24.sp,
+                fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (!summary.isNullOrBlank()) Text(summary, color = CobreColors.Pedra, fontSize = if (compact) 11.5.sp else 12.5.sp, lineHeight = if (compact) 15.sp else 17.sp,
                 maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 1.dp))
         }
         Icon(Icons.Default.KeyboardArrowRight, null, tint = CobreColors.Apagado, modifier = Modifier.size(18.dp))

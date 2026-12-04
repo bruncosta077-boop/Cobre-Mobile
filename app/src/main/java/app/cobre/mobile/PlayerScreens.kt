@@ -109,13 +109,13 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
     }
 }
 
-@Composable internal fun MiniPlayer(s:NowPlaying,player:PlayerController,onOpen:()->Unit){
+@Composable internal fun MiniPlayer(s:NowPlaying,player:PlayerController,compact:Boolean=false,onOpen:()->Unit){
     // Barra flutuante como a do Desktop: capa redonda com anel de cobre enquanto toca e play em disco de cobre.
     val accent=MaterialTheme.colorScheme.primary
     val shape=RoundedCornerShape(18.dp)
-    Box(Modifier.fillMaxWidth().padding(start=10.dp,end=10.dp,bottom=8.dp).swipePlayer(down = false, action = onOpen).shadow(10.dp,shape).clip(shape).background(CobreColors.Elevado.copy(alpha=.94f)).border(1.dp,CobreColors.Linha,shape)){
-        Row(Modifier.fillMaxWidth().height(62.dp).padding(start=8.dp,end=10.dp),verticalAlignment=Alignment.CenterVertically){
-            Box(Modifier.size(48.dp).then(if(s.playing)Modifier.border(1.5.dp,accent,CircleShape).padding(3.5.dp) else Modifier.padding(2.dp)),contentAlignment=Alignment.Center){
+    Box(Modifier.fillMaxWidth().padding(start=10.dp,end=10.dp,bottom=if(compact)4.dp else 8.dp).swipePlayer(down = false, action = onOpen).shadow(10.dp,shape).clip(shape).background(CobreColors.Elevado.copy(alpha=.94f)).border(1.dp,CobreColors.Linha,shape)){
+        Row(Modifier.fillMaxWidth().height(if(compact)48.dp else 62.dp).padding(start=8.dp,end=10.dp),verticalAlignment=Alignment.CenterVertically){
+            Box(Modifier.size(if(compact)37.dp else 48.dp).then(if(s.playing)Modifier.border(1.5.dp,accent,CircleShape).padding(3.5.dp) else Modifier.padding(2.dp)),contentAlignment=Alignment.Center){
                 Cover(s.queue.getOrNull(s.currentIndex),Modifier.fillMaxSize().clip(CircleShape).clickable(onClick=onOpen),thumbnail=true)
             }
             Column(Modifier.weight(1f).heightIn(min=48.dp).clickable(onClickLabel="Abrir player",onClick=onOpen).padding(horizontal=11.dp),verticalArrangement=Arrangement.Center){
@@ -123,7 +123,7 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
                 Text(s.artist,color=CobreColors.Pedra,style=MaterialTheme.typography.bodySmall,maxLines=1,overflow=TextOverflow.Ellipsis)
             }
             Box(Modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel=if(s.playing)"Pausar" else "Reproduzir",onClick=player::toggle),contentAlignment=Alignment.Center){
-                Box(Modifier.size(40.dp).clip(CircleShape).background(accent).sheen(),contentAlignment=Alignment.Center){
+                Box(Modifier.size(if(compact)34.dp else 40.dp).clip(CircleShape).background(accent).sheen(),contentAlignment=Alignment.Center){
                     Icon(if(s.playing)Icons.Default.Pause else Icons.Default.PlayArrow,if(s.playing)"Pausar" else "Reproduzir",tint=Color(onAccentInk(accent.toArgb())),modifier=Modifier.size(20.dp))
                 }
             }

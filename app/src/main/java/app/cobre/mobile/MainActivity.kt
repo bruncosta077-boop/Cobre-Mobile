@@ -571,7 +571,18 @@ class MainActivity:ComponentActivity(){
     Column(Modifier.fillMaxSize().background(Bg)){
          if(opened) PlayerPage(playback,player,accountRepo,desktopOrigin,hasDesktopGrant,settings.vinylPlayer,settings.dynamicAlbumColors,coverArtwork,accountRepo.currentDesktopGrantToken(),settings::saveVinylPlayer,{fullPlayer=false},{queueOpenedFromPlayer=true;fullPlayer=false;navigateTo(Page.Queue,false)},{player.pause()},{track->coverSearchAlbum=Album(track.albumArtist.ifBlank{track.artist},track.album,track.year,listOf(track))},collections,{selectedAlbum->albumInfoAlbum=selectedAlbum},settings.progressStyle,settings::saveProgressStyle)
         else {
-            Header(page,search,query,{query=it},{search=!search;query="";tab=LibraryTab.Tracks;album=null;artist=null},{queueOpenedFromPlayer=false;navigateTo(Page.Queue,false)},{navigateTo(Page.Collections,false)},{granted=ContextCompat.checkSelfPermission(context,permission)==PackageManager.PERMISSION_GRANTED;localRefreshKey++;desktopRefreshKey++})
+            val navigation = listOf(
+                CobreNavItem("Início",Icons.Default.Album,page==Page.Library&&!search||page==Page.Queue||page==Page.Collections){queueOpenedFromPlayer=false;navigateTo(Page.Library,false);query=""},
+                CobreNavItem("Buscar",Icons.Default.Search,page==Page.Library&&search){navigateTo(Page.Library,true);query="";tab=LibraryTab.Tracks;album=null;artist=null},
+                CobreNavItem("Ajustes",Icons.Default.Settings,page==Page.Settings||page==Page.Account){queueOpenedFromPlayer=false;navigateTo(Page.Settings,false)},
+            )
+            MobileBrowserShell(navigation) {
+            Header(page,search,query,{query=it},{search=!search;query="";tab=LibraryTab.Tracks;album=null;artist=null},{queueOpenedFromPlayer=false;navigateTo(Page.Queue,false)},{navigateTo(Page.Collections,false)},{granted=ContextCompat.checkSelfPermission(context,permission)==PackageManager.PERMISSION_GRANTED;localRefreshKey++;desktopRefreshKey++}) {
+                if (LocalWideMobileLayout.current && page == Page.Library && !search && !playback.hasItem &&
+                    hasDesktopGrant && desktopOrigin.isNotBlank()) {
+                    DesktopRemoteEntry(accountRepo, desktopOrigin, Modifier.size(48.dp), iconOnly = true)
+                }
+            }
             if(activeBatchLabel!=null||batchResult!=null){
                 val progress=((batchFinished+downloadProgress/100f)/batchTotal.coerceAtLeast(1)).coerceIn(0f,1f)
                 Card(Modifier.fillMaxWidth().padding(horizontal=14.dp,vertical=4.dp),colors=CardDefaults.cardColors(containerColor=CardBg),shape=RoundedCornerShape(13.dp)){
@@ -712,15 +723,11 @@ class MainActivity:ComponentActivity(){
                     },{navigateTo(Page.Account,false)},{desktopRefreshKey++},{checkForMobileUpdate(true)},{downloadOrInstallUpdate()}, onReviewLibrary = { reviewLibraryOpen = true })
                 }
             }
-            if(playback.hasItem) MiniPlayer(playback,player){fullPlayer=true}
-            else if (page == Page.Library && !search && hasDesktopGrant && desktopOrigin.isNotBlank()) {
+            if(playback.hasItem) MiniPlayer(playback,player,compact=LocalWideMobileLayout.current){fullPlayer=true}
+            else if (!LocalWideMobileLayout.current && page == Page.Library && !search && hasDesktopGrant && desktopOrigin.isNotBlank()) {
                 DesktopRemoteEntry(accountRepo, desktopOrigin, Modifier.padding(horizontal = 18.dp, vertical = 5.dp))
             }
-            CobreBottomBar(listOf(
-                CobreNavItem("Início",Icons.Default.Album,page==Page.Library&&!search||page==Page.Queue||page==Page.Collections){queueOpenedFromPlayer=false;navigateTo(Page.Library,false);query=""},
-                CobreNavItem("Buscar",Icons.Default.Search,page==Page.Library&&search){navigateTo(Page.Library,true);query="";tab=LibraryTab.Tracks;album=null;artist=null},
-                CobreNavItem("Ajustes",Icons.Default.Settings,page==Page.Settings||page==Page.Account){queueOpenedFromPlayer=false;navigateTo(Page.Settings,false)},
-            ))
+            }
         }
     }
     }

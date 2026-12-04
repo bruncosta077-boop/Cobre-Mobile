@@ -1,5 +1,9 @@
 # Cobre Mobile — status
 
+## 0.71.0 — Biblioteca e navegação na horizontal
+
+- Interface adaptada à largura útil, com navegação lateral, grade de capas proporcionais e detalhes do álbum ao lado das faixas.
+
 ## 0.70.0 — Player em paisagem
 
 - Layout de tela cheia específico para a horizontal, com arte e informações lado a lado e controles fixos. Letras sincronizadas aparecem ao lado da capa quando disponíveis.

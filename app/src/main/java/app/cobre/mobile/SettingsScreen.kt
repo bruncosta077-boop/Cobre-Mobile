@@ -121,20 +121,35 @@ fun SettingsPage(settings:MobileSettings,folderUri:String?,desktopStatus:String,
     val scroll=rememberScrollState()
     LaunchedEffect(category){scroll.scrollTo(0)}
     val accent=MaterialTheme.colorScheme.primary
-    Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal=16.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+    val wide = LocalWideMobileLayout.current
+    val group: @Composable (Int, String) -> Unit = { id, title ->
+        CobreSectionLabel(title, Modifier.padding(top = if (wide) 2.dp else 8.dp))
+        CobreCard {
+            SettingsCategory.entries.filter { it.group == id }.forEachIndexed { index, item ->
+                if (index > 0) CobreDivider()
+                CobreActionRow(settingsCategoryIcon(item), item.title,
+                    if (item == SettingsCategory.App) "Versão ${BuildConfig.VERSION_NAME} · atualizações" else item.summary,
+                    accentIcon = item == SettingsCategory.Appearance) { category = item }
+            }
+        }
+    }
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    Column((if (wide) Modifier.widthIn(max = 780.dp) else Modifier).fillMaxSize()
+        .verticalScroll(scroll).padding(horizontal=16.dp,vertical=if(wide)4.dp else 8.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
         when(val current=category){
             null->{
-                Text("Biblioteca, aparência, som e conexões do Cobre no celular.",color=CobreColors.Pedra,fontSize=13.5.sp,modifier=Modifier.padding(start=2.dp,bottom=10.dp))
-                listOf(0 to "Geral",1 to "Conta e aparelhos").forEach{(group,label)->
-                    CobreSectionLabel(label,Modifier.padding(top=8.dp))
-                    CobreCard{
-                        SettingsCategory.entries.filter{it.group==group}.forEachIndexed{index,item->
-                            if(index>0)CobreDivider()
-                            CobreActionRow(settingsCategoryIcon(item),item.title,if(item==SettingsCategory.App)"Versão ${BuildConfig.VERSION_NAME} · atualizações" else item.summary,accentIcon=item==SettingsCategory.Appearance){category=item}
-                        }
+                if (wide) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(Modifier.weight(1f)) { group(0, "Geral") }
+                        Column(Modifier.weight(1f)) { group(1, "Conta e aparelhos") }
                     }
+                } else {
+                    Text("Biblioteca, aparência, som e conexões do Cobre no celular.", color = CobreColors.Pedra,
+                        fontSize = 13.5.sp, modifier = Modifier.padding(start = 2.dp, bottom = 10.dp))
+                    group(0, "Geral")
+                    group(1, "Conta e aparelhos")
                 }
-                Row(Modifier.fillMaxWidth().padding(top=22.dp,bottom=12.dp),verticalAlignment=Alignment.CenterVertically){
+                Row(Modifier.fillMaxWidth().padding(top=if(wide)6.dp else 22.dp,bottom=if(wide)3.dp else 12.dp),verticalAlignment=Alignment.CenterVertically){
                     CobreBrandRing(20.dp)
                     Column(Modifier.padding(start=10.dp)){
                         Text("COBRE MOBILE ${BuildConfig.VERSION_NAME}",color=CobreColors.Pedra,style=MaterialTheme.typography.labelSmall,fontSize=11.sp)
@@ -332,6 +347,7 @@ fun SettingsPage(settings:MobileSettings,folderUri:String?,desktopStatus:String,
             }
         }
         Spacer(Modifier.height(10.dp))
+    }
     }
     if(confirmClearOffline)AlertDialog(
         onDismissRequest={confirmClearOffline=false},

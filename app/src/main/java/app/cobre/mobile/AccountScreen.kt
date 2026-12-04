@@ -130,13 +130,25 @@ fun AccountPage(
         }
     }
 
+    val wide = LocalWideMobileLayout.current
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        (if (wide) Modifier.widthIn(max = 730.dp) else Modifier).fillMaxSize()
+            .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = if (wide) 4.dp else 16.dp),
+        verticalArrangement = Arrangement.spacedBy(if (wide) 8.dp else 14.dp),
     ) {
-        Text("Conexões", color = AccountText, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-        Text("Uma conta Cobre ID para conectar este celular ao computador.", color = AccountMuted)
-        OutlinedButton(onClick = { showJam = true }) { Text("Cobre Jam") }
+        if (wide) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Conta Cobre ID", color = AccountMuted, modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                OutlinedButton(onClick = { showJam = true }) { Text("Cobre Jam") }
+            }
+        } else {
+            Text("Conexões", color = AccountText, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Text("Uma conta Cobre ID para conectar este celular ao computador.", color = AccountMuted)
+            OutlinedButton(onClick = { showJam = true }) { Text("Cobre Jam") }
+        }
 
         if (state.message.isNotBlank()) {
             Surface(
@@ -520,6 +532,7 @@ fun AccountPage(
         }
         Text("O Cobre Server confirma a permissão. Biblioteca e áudio seguem diretamente do computador ao celular; pela VPN Tailscale, a conexão também funciona fora de casa sem abrir portas no roteador.", color = AccountMuted, style = MaterialTheme.typography.bodySmall)
         Spacer(Modifier.height(10.dp))
+    }
     }
 
     if (showDesktopDiscovery) {

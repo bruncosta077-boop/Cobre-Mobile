@@ -82,20 +82,61 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 
 // Telas da biblioteca: cabeçalho, álbuns, artistas, faixas, fila e coleções.
-@Composable internal fun Header(page:Page,search:Boolean,query:String,onQuery:(String)->Unit,onSearch:()->Unit,onQueue:()->Unit,onCollection:()->Unit,onRefresh:()->Unit){
+@Composable internal fun Header(page:Page,search:Boolean,query:String,onQuery:(String)->Unit,onSearch:()->Unit,onQueue:()->Unit,onCollection:()->Unit,onRefresh:()->Unit, auxiliaryAction: @Composable () -> Unit = {}){
+    val title = when (page) {
+        Page.Library -> if (search) "Buscar" else "Biblioteca"
+        Page.Queue -> "A seguir"
+        Page.Collections -> "Minha coleção"
+        Page.Account -> "Conexões"
+        Page.Settings -> "Configurações"
+    }
+    val field: @Composable (Modifier) -> Unit = { modifier ->
+        OutlinedTextField(query, onQuery, modifier,
+            placeholder = { Text("Buscar faixa, álbum ou artista", color = CobreColors.Pedra) },
+            leadingIcon = { Icon(Icons.Default.Search, null, tint = MaterialTheme.colorScheme.primary) },
+            singleLine = true, shape = RoundedCornerShape(99.dp), colors = fieldColors())
+    }
+    val actions: @Composable () -> Unit = {
+        if (page == Page.Library && search) IconButton(onClick = onSearch) {
+            Icon(Icons.Default.Close, "Fechar busca", tint = CobreColors.Creme)
+        }
+        if (page == Page.Library && !search) {
+            IconButton(onClick = onCollection) { Icon(Icons.Default.FavoriteBorder, "Minha coleção", tint = CobreColors.Pedra) }
+            IconButton(onClick = onQueue) { Icon(Icons.Default.QueueMusic, "Fila", tint = CobreColors.Pedra) }
+            IconButton(onClick = onRefresh) { Icon(Icons.Default.Refresh, "Atualizar biblioteca", tint = MaterialTheme.colorScheme.primary) }
+        }
+        if (page == Page.Collections) IconButton(onClick = onRefresh) {
+            Icon(Icons.Default.Refresh, "Atualizar coleção", tint = MaterialTheme.colorScheme.primary)
+        }
+        auxiliaryAction()
+    }
+    if (LocalWideMobileLayout.current) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 50.dp).padding(start = 14.dp, end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (page == Page.Library && search) {
+                Box(Modifier.weight(1f).padding(end = 6.dp)) {
+                    field(Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(vertical = 2.dp))
+                }
+            } else {
+                Text(title, modifier = Modifier.weight(1f), color = CobreColors.Creme, fontFamily = CobreDisplay,
+                    fontSize = 23.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 26.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            actions()
+        }
+        return
+    }
     // Como o Desktop: marca à esquerda, ações à direita e o título da página grande logo abaixo.
     Column(Modifier.fillMaxWidth().padding(bottom=6.dp)){
         Row(Modifier.fillMaxWidth().height(52.dp).padding(start=16.dp,end=6.dp),verticalAlignment=Alignment.CenterVertically){
             CobreBrandRing(24.dp)
             Text("Cobre",color=CobreColors.Creme,fontFamily=CobreDisplay,fontWeight=FontWeight.ExtraBold,fontSize=17.sp,letterSpacing=(-0.025).em,modifier=Modifier.padding(start=10.dp).weight(1f))
-            if(page==Page.Library&&search)IconButton(onClick=onSearch){Icon(Icons.Default.Close,"Fechar busca",tint=CobreColors.Creme)}
-            if(page==Page.Library&&!search){IconButton(onClick=onCollection){Icon(Icons.Default.FavoriteBorder,"Minha coleção",tint=CobreColors.Pedra)};IconButton(onClick=onQueue){Icon(Icons.Default.QueueMusic,"Fila",tint=CobreColors.Pedra)};IconButton(onClick=onRefresh){Icon(Icons.Default.Refresh,"Atualizar biblioteca",tint=MaterialTheme.colorScheme.primary)}}
-            if (page == Page.Collections) IconButton(onClick = onRefresh) {
-                Icon(Icons.Default.Refresh, "Atualizar coleção", tint = MaterialTheme.colorScheme.primary)
-            }
+            actions()
         }
-        CobrePageTitle(when(page){Page.Library->if(search)"Buscar" else "Biblioteca";Page.Queue->"A seguir";Page.Collections->"Minha coleção";Page.Account->"Conexões";Page.Settings->"Configurações"},Modifier.padding(start=18.dp,end=18.dp,top=2.dp))
-        if(page==Page.Library&&search) OutlinedTextField(query,onQuery,Modifier.fillMaxWidth().padding(start=16.dp,end=16.dp,top=12.dp),placeholder={Text("Buscar faixa, álbum ou artista",color=CobreColors.Pedra)},leadingIcon={Icon(Icons.Default.Search,null,tint=MaterialTheme.colorScheme.primary)},singleLine=true,shape=RoundedCornerShape(99.dp),colors=fieldColors())
+        CobrePageTitle(title, Modifier.padding(start = 18.dp, end = 18.dp, top = 2.dp))
+        if (page == Page.Library && search) field(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp))
     }
 }
 
@@ -103,6 +144,7 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
     selectedRecord:String?=null,onRecordSelected:(String)->Unit={},albumOrder:AlbumOrder=AlbumOrder.Artist,
     onAlbumOrder:(AlbumOrder)->Unit={}, onReviewLibrary:()->Unit={},
     offlineAlbumAction:(Album)->OfflineGroupAction?={null}){
+    val wide = LocalWideMobileLayout.current
     var pendingDates by androidx.compose.runtime.saveable.rememberSaveable(artist?.name) { mutableStateOf(false) }
     val recordMotion = artist == null && tab == LibraryTab.Albums &&
         albumLayout == MobileAlbumLayout.Records && animationsEnabled()
@@ -150,7 +192,7 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
         val pending = current.albums.count { it.year <= 0 }
         val available = current.albums.filter { (it.year <= 0) == pendingDates }
         Column {
-            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = if (wide) 0.dp else 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Voltar", tint = MaterialTheme.colorScheme.primary) }
                 Column(Modifier.weight(1f)) {
                     Text(current.name, color = Tx, style = MaterialTheme.typography.titleLarge)
@@ -169,19 +211,19 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
     }
     val browse: @Composable (Boolean, @Composable (Album) -> Modifier) -> Unit = { opening, artwork ->
         Column(Modifier.fillMaxSize()){
-            CobrePillRow(Modifier.padding(top=6.dp)){
+            if (!wide) CobrePillRow(Modifier.padding(top=6.dp)){
                 LibrarySource.entries.forEach{item->
                     val icon=when(item){LibrarySource.All->Icons.Default.LibraryMusic;LibrarySource.Phone->Icons.Default.PhoneAndroid;LibrarySource.Desktop->Icons.Default.Computer;LibrarySource.Downloaded->Icons.Default.Download}
                     CobrePill(item.label,sourceCounts[item]?:0,item==source,icon){onSource(item)}
                 }
             }
-            if(downloadMessage.isNotBlank()) CobreCard(Modifier.padding(start=16.dp,end=16.dp,top=10.dp)){
+            if(downloadMessage.isNotBlank()) CobreCard(Modifier.padding(start=16.dp,end=16.dp,top=if(wide)3.dp else 10.dp)){
                 Column(Modifier.fillMaxWidth().padding(vertical=6.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                     Text(downloadMessage,color=CobreColors.Creme,style=MaterialTheme.typography.bodySmall,maxLines=2,overflow=TextOverflow.Ellipsis)
                     if(activeDownload!=null) LinearProgressIndicator(progress={downloadProgress/100f},modifier=Modifier.fillMaxWidth(),color=MaterialTheme.colorScheme.primary,trackColor=CobreColors.Trilho)
                 }
             }
-            if(source==LibrarySource.All||source==LibrarySource.Desktop){
+            if(!wide && (source==LibrarySource.All||source==LibrarySource.Desktop)){
                 val desktopConnected=desktopStatus.startsWith("Computador conectado")
                 val desktopLoading=desktopStatus.startsWith("Conectando")
                 val statusLabel=when{desktopConnected->"Computador conectado · ${sourceCounts[LibrarySource.Desktop]?:0} faixas";desktopLoading->"Conectando ao Desktop…";desktopStatus.isBlank()->"Computador não conectado · entre no mesmo Cobre ID e leia o QR do Desktop";else->desktopStatus}
@@ -196,8 +238,14 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
             val orderAction: (@Composable () -> Unit)? = if (tab == LibraryTab.Albums && !filtered.isEmpty()) {
                 { AlbumOrderMenu(albumOrder, onAlbumOrder, libraryViews?.pending?.size ?: 0, pendingDates, { pendingDates = it }, onReview = onReviewLibrary) }
             } else null
-            CobreTabs(listOf("Álbuns","Artistas","Faixas"), tab.ordinal, if (orderAction == null) "${filtered.size} faixas" else null,
-                Modifier.padding(top = 4.dp), trailingAction = orderAction) { onTab(LibraryTab.entries[it]) }
+            CobreTabs(
+                listOf("Álbuns", "Artistas", "Faixas"), tab.ordinal,
+                if (!wide && orderAction == null) "${filtered.size} faixas" else null,
+                Modifier.padding(top = if (wide) 0.dp else 4.dp), compact = wide,
+                trailingAction = if (wide) {
+                    { WideLibraryActions(source, sourceCounts, desktopStatus, onSource, onOpenConnections, orderAction) }
+                } else orderAction,
+            ) { onTab(LibraryTab.entries[it]) }
             when{filtered.isEmpty()->EmptyState(Icons.Default.LibraryMusic,if(source==LibrarySource.Downloaded)"Nenhuma faixa baixada" else if(q.isBlank())"Sua biblioteca está vazia" else "Nada encontrado",if(source==LibrarySource.Downloaded)"Na aba Computador, abra Faixas e toque no ícone de download para ouvir sem conexão." else if(q.isBlank()&&desktopStatus.isNotBlank()&&!desktopStatus.startsWith("Computador conectado"))desktopStatus else if(q.isBlank())"Conecte o computador para acessar sua coleção, ou escolha uma pasta local nas configurações." else "Tente outro nome de faixa, álbum ou artista.",actionLabel=if(source==LibrarySource.Downloaded)"" else "Conectar computador",action=if(source==LibrarySource.Downloaded)null else onOpenConnections)
                 tab == LibraryTab.Albums -> {
                     val catalog = libraryViews
@@ -219,6 +267,51 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
     }
     if (recordMotion) RecordAlbumTransition(album, browse, detail)
     else browse(false) { Modifier }
+}
+
+private fun librarySourceIcon(source: LibrarySource) = when (source) {
+    LibrarySource.All -> Icons.Default.LibraryMusic
+    LibrarySource.Phone -> Icons.Default.PhoneAndroid
+    LibrarySource.Desktop -> Icons.Default.Computer
+    LibrarySource.Downloaded -> Icons.Default.Download
+}
+
+@Composable
+private fun WideLibraryActions(
+    source: LibrarySource, counts: Map<LibrarySource, Int>, desktopStatus: String,
+    onSource: (LibrarySource) -> Unit, onOpenConnections: () -> Unit, orderAction: (@Composable () -> Unit)?,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box {
+            TextButton(
+                onClick = { expanded = true },
+                contentPadding = PaddingValues(horizontal = 6.dp),
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Icon(librarySourceIcon(source), "Origem da biblioteca", modifier = Modifier.size(17.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(source.label, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp)
+                Icon(Icons.Default.KeyboardArrowDown, null, modifier = Modifier.size(16.dp))
+            }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                LibrarySource.entries.forEach { option ->
+                    DropdownMenuItem(
+                        text = { Text("${option.label} · ${counts[option] ?: 0}") },
+                        leadingIcon = { Icon(librarySourceIcon(option), null) },
+                        trailingIcon = { if (option == source) Icon(Icons.Default.Check, "Selecionada") },
+                        onClick = { onSource(option); expanded = false },
+                    )
+                }
+            }
+        }
+        orderAction?.invoke()
+        IconButton(onClick = onOpenConnections, modifier = Modifier.size(48.dp)) {
+            val connected = desktopStatus.startsWith("Computador conectado")
+            Icon(Icons.Default.Devices, if (connected) "Conexões · Desktop conectado" else "Conexões",
+                tint = if (connected) CobreColors.Patina else CobreColors.Pedra, modifier = Modifier.size(20.dp))
+        }
+    }
 }
 
 @Composable
@@ -270,17 +363,24 @@ internal data class LibraryViews(val albums: List<Album>, val pending: List<Albu
 @Composable internal fun AlbumGrid(albums:List<Album>,onClick:(Album)->Unit,onPlayAlbum:(List<Track>)->Unit={},onQueueAlbum:(List<Track>)->Unit={},playingUri:Uri?=null,onRepair:(Album)->Unit,state:LazyGridState=rememberLazyGridState(),layout:MobileAlbumLayout=MobileAlbumLayout.Square){
     val accent=MaterialTheme.colorScheme.primary
     val shape = if (layout == MobileAlbumLayout.Round) CircleShape else RoundedCornerShape(14.dp)
-    LazyVerticalGrid(GridCells.Fixed(2),state=state,contentPadding=PaddingValues(start=18.dp,end=18.dp,top=16.dp,bottom=24.dp),horizontalArrangement=Arrangement.spacedBy(16.dp),verticalArrangement=Arrangement.spacedBy(22.dp)){
+    val wide = LocalWideMobileLayout.current
+    LazyVerticalGrid(
+        columns = if (wide) GridCells.Adaptive(104.dp) else GridCells.Fixed(2), state = state,
+        contentPadding = if (wide) PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+            else PaddingValues(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 24.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (wide) 12.dp else 16.dp),
+        verticalArrangement = Arrangement.spacedBy(if (wide) 12.dp else 22.dp),
+    ) {
         items(albums,key=Album::key){a->
             var menu by remember{mutableStateOf(false)}
             val playing=playingUri!=null&&a.tracks.any{it.uri==playingUri}
             Box {
-                Column(Modifier.clip(RoundedCornerShape(16.dp)).combinedClickable(onClick={onClick(a)},onLongClickLabel="Opções do álbum",onLongClick={menu=true}),horizontalAlignment=Alignment.CenterHorizontally) {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).combinedClickable(onClick={onClick(a)},onLongClickLabel="Opções do álbum",onLongClick={menu=true}),horizontalAlignment=Alignment.CenterHorizontally) {
                     // Moldura de destaque no álbum que está tocando.
-                    Box(Modifier.fillMaxWidth().aspectRatio(1f).then(if(playing)Modifier.border(1.5.dp,accent,shape).padding(3.dp) else Modifier)){
+                    Box((if (wide) Modifier.widthIn(max = 126.dp) else Modifier).fillMaxWidth().aspectRatio(1f).then(if(playing)Modifier.border(1.5.dp,accent,shape).padding(3.dp) else Modifier)){
                         Cover(a.tracks.first(),Modifier.fillMaxSize().clip(shape).border(1.dp,CobreColors.Linha,shape), thumbnail = true)
                     }
-                    Text(a.title,color=CobreColors.Creme,maxLines=1,overflow=TextOverflow.Ellipsis,fontWeight=FontWeight.SemiBold,fontSize=14.sp,textAlign=TextAlign.Center,modifier=Modifier.padding(top=10.dp))
+                    Text(a.title,color=CobreColors.Creme,maxLines=1,overflow=TextOverflow.Ellipsis,fontWeight=FontWeight.SemiBold,fontSize=if(wide)13.sp else 14.sp,textAlign=TextAlign.Center,modifier=Modifier.padding(top=if(wide)4.dp else 10.dp))
                     Text(buildString{append(a.artist);if(a.year>0)append(" · ${a.year}")}.uppercase(),color=CobreColors.Pedra,maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelSmall,fontSize=10.5.sp,textAlign=TextAlign.Center,modifier=Modifier.padding(top=2.dp))
                 }
                 AlbumLayoutMenu(menu, { menu = false }, a, onClick, onPlayAlbum, onQueueAlbum, onRepair)
@@ -311,11 +411,44 @@ internal fun selectLibrarySource(tracks:List<Track>,source:LibrarySource):List<T
     }
 }
 
-@Composable internal fun ArtistList(artists:List<Artist>,onClick:(Artist)->Unit){
-    LazyColumn(contentPadding=PaddingValues(horizontal=18.dp,vertical=8.dp)){items(artists,key={it.name.lowercase()}){a->Row(Modifier.fillMaxWidth().heightIn(min=64.dp).clickable{onClick(a)}.padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically){Box(Modifier.size(52.dp).clip(CircleShape).background(CobreColors.Elevado).border(1.dp,CobreColors.Linha,CircleShape),contentAlignment=Alignment.Center){Text(a.name.take(1).uppercase(),color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.ExtraBold,fontSize=20.sp)};Column(Modifier.weight(1f).padding(start=14.dp)){Text(a.name,color=CobreColors.Creme,maxLines=1,overflow=TextOverflow.Ellipsis,fontWeight=FontWeight.SemiBold);Text("${a.albums.size} álbuns · ${a.tracks.size} faixas".uppercase(),color=CobreColors.Pedra,style=MaterialTheme.typography.labelSmall,modifier=Modifier.padding(top=2.dp))};Icon(Icons.Default.KeyboardArrowRight,null,tint=CobreColors.Apagado,modifier=Modifier.size(18.dp))};CobreDivider()}}
+@Composable internal fun ArtistList(artists: List<Artist>, onClick: (Artist) -> Unit) {
+    val wide = LocalWideMobileLayout.current
+    val artistRow: @Composable (Artist) -> Unit = { artist ->
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = if (wide) 50.dp else 64.dp)
+                .clickable { onClick(artist) }.padding(vertical = if (wide) 3.dp else 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.size(if (wide) 34.dp else 52.dp).clip(CircleShape).background(CobreColors.Elevado)
+                    .border(1.dp, CobreColors.Linha, CircleShape), contentAlignment = Alignment.Center,
+            ) {
+                Text(artist.name.take(1).uppercase(), color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.ExtraBold, fontSize = if (wide) 15.sp else 20.sp)
+            }
+            Column(Modifier.weight(1f).padding(start = if (wide) 9.dp else 14.dp)) {
+                Text(artist.name, color = CobreColors.Creme, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    fontWeight = FontWeight.SemiBold)
+                Text("${artist.albums.size} álbuns · ${artist.tracks.size} faixas".uppercase(), color = CobreColors.Pedra,
+                    style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Icon(Icons.Default.KeyboardArrowRight, null, tint = CobreColors.Apagado, modifier = Modifier.size(18.dp))
+        }
+        CobreDivider()
+    }
+    if (wide) LazyVerticalGrid(
+        columns = GridCells.Adaptive(206.dp),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        items(artists, key = { it.name.lowercase() }) { artistRow(it) }
+    } else LazyColumn(contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)) {
+        items(artists, key = { it.name.lowercase() }) { artistRow(it) }
+    }
 }
 
 @Composable internal fun TrackList(tracks:List<Track>,onPlay:(Int)->Unit,onQueue:(Track)->Unit,collections:LibraryCollections?=null,offlineTracks:List<Track> = emptyList(),activeDownload:String?=null,onDownload:(Track)->Unit={},currentUri:Uri?=null){
+    val wide = LocalWideMobileLayout.current
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
     val favoriteIdentity=IdentityKey(collections?.favorites)
@@ -329,12 +462,12 @@ internal fun selectLibrarySource(tracks:List<Track>,source:LibrarySource):List<T
             val saved=t.uri.scheme=="file"||t.libraryIdentity() in offlineIdentities
             val isCurrent=currentUri!=null&&t.uri==currentUri
             // Como as linhas do Desktop: número em mono, faixa tocando em pátina com as barrinhas do símbolo.
-            Row(Modifier.fillMaxWidth().heightIn(min=60.dp).clip(RoundedCornerShape(10.dp)).background(if(isCurrent)CobreColors.Patina.copy(alpha=.09f)else Color.Transparent),verticalAlignment=Alignment.CenterVertically){
+            Row(Modifier.fillMaxWidth().heightIn(min=if(wide)48.dp else 60.dp).clip(RoundedCornerShape(10.dp)).background(if(isCurrent)CobreColors.Patina.copy(alpha=.09f)else Color.Transparent),verticalAlignment=Alignment.CenterVertically){
                 Box(Modifier.width(34.dp),contentAlignment=Alignment.Center){
                     if(isCurrent)NowPlayingBars(CobreColors.Patina)
                     else Text((index+1).toString(),color=CobreColors.Apagado,style=MaterialTheme.typography.labelSmall,fontSize=11.sp)
                 }
-                Column(Modifier.weight(1f).clickable{onPlay(index)}.padding(horizontal=10.dp,vertical=10.dp)){
+                Column(Modifier.weight(1f).clickable{onPlay(index)}.padding(horizontal=10.dp,vertical=if(wide)3.dp else 10.dp)){
                     Text(t.title,color=if(isCurrent)CobreColors.Patina else CobreColors.Creme,fontWeight=if(isCurrent)FontWeight.SemiBold else FontWeight.Medium,maxLines=1,overflow=TextOverflow.Ellipsis)
                     Text("${t.artist} · ${t.album}",color=CobreColors.Pedra,style=MaterialTheme.typography.bodySmall,maxLines=1,overflow=TextOverflow.Ellipsis)
                 }
@@ -383,35 +516,163 @@ private fun AlbumCoverWithRepairMenu(album: Album, onRepair: () -> Unit, artwork
 }
 
 @Composable internal fun AlbumPage(album:Album,collections:LibraryCollections,onBack:()->Unit,onPlay:(List<Track>,Int)->Unit,onQueue:(Track)->Unit,onDownloadBatch:(List<Track>,String)->Unit,onSearchCovers:()->Unit,onAlbumInfo:()->Unit,onRepair:()->Unit,artwork:Modifier=Modifier,offlineAction:OfflineGroupAction?=null){
-    val scope=rememberCoroutineScope()
-    val rating=collections.rating(album)
-    LazyColumn(contentPadding=PaddingValues(bottom=18.dp)){item{Column(Modifier.padding(horizontal=18.dp)){TextButton(onClick=onBack){Icon(Icons.Default.ArrowBack,null,tint=MaterialTheme.colorScheme.primary);Spacer(Modifier.width(6.dp));Text("Biblioteca",color=MaterialTheme.colorScheme.primary)};AlbumCoverWithRepairMenu(album, onRepair, artwork);Text(album.title,color=Tx,style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold,maxLines=2,overflow=TextOverflow.Ellipsis,modifier=Modifier.padding(top=14.dp));Text(album.artist,color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.titleMedium);Text("${if(album.year>0)"${album.year} · " else ""}${album.tracks.size} faixas",color=Mu,style=MaterialTheme.typography.bodySmall);Row(verticalAlignment=Alignment.CenterVertically,modifier=Modifier.padding(top=6.dp)){Text("Sua avaliação",color=Mu,style=MaterialTheme.typography.bodySmall);Spacer(Modifier.width(7.dp));(1..5).forEach{star->IconButton(onClick={scope.launch{collections.setRating(album,if(rating==star)0 else star)}},modifier=Modifier.size(30.dp)){Icon(if(star<=rating)Icons.Default.Star else Icons.Default.StarBorder,"${star} estrelas",tint=if(star<=rating)MaterialTheme.colorScheme.primary else Mu,modifier=Modifier.size(20.dp))}}};Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical=12.dp),horizontalArrangement=Arrangement.spacedBy(4.dp),verticalAlignment=Alignment.CenterVertically){Button(onClick={onPlay(album.tracks,0)},colors=ButtonDefaults.buttonColors(containerColor=MaterialTheme.colorScheme.primary),shape=RoundedCornerShape(24.dp)){Icon(Icons.Default.PlayArrow,null);Text("Reproduzir")};if (offlineAction != null) {
-            TextButton(onClick = offlineAction.toggle) {
-                Icon(Icons.Default.Download, null, tint = MaterialTheme.colorScheme.primary)
-                Text(offlineAction.label, color = Tx)
+    val scope = rememberCoroutineScope()
+    val rating = collections.rating(album)
+    val wide = LocalWideMobileLayout.current
+    val albumInfo: @Composable () -> Unit = {
+        Text(album.title, color = Tx, style = if (wide) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = if (wide) 5.dp else 14.dp))
+        Text(album.artist, color = MaterialTheme.colorScheme.primary,
+            style = if (wide) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleMedium,
+            maxLines = if (wide) 1 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
+        Text(listOfNotNull(album.year.takeIf { it > 0 }?.toString(), "${album.tracks.size} faixas").joinToString(" · "),
+            color = Mu, style = MaterialTheme.typography.bodySmall)
+    }
+    val stars: @Composable () -> Unit = {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = if (wide) 2.dp else 6.dp)) {
+            if (!wide) {
+                Text("Sua avaliação", color = Mu, style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.width(7.dp))
             }
-        } else if (album.tracks.any { it.uri.scheme == "http" }) {
-            TextButton(onClick = { onDownloadBatch(album.tracks, "álbum ${album.title}") }) {
-                Icon(Icons.Default.Download, null, tint = MaterialTheme.colorScheme.primary)
-                Text("Offline", color = Tx)
+            (1..5).forEach { star ->
+                IconButton(
+                    onClick = { scope.launch { collections.setRating(album, if (rating == star) 0 else star) } },
+                    modifier = Modifier.size(if (wide) 27.dp else 30.dp),
+                ) {
+                    Icon(if (star <= rating) Icons.Default.Star else Icons.Default.StarBorder, "$star estrelas",
+                        tint = if (star <= rating) MaterialTheme.colorScheme.primary else Mu, modifier = Modifier.size(20.dp))
+                }
             }
-        };TextButton(onClick={album.tracks.forEach(onQueue)}){Icon(Icons.Default.QueueMusic,null,tint=MaterialTheme.colorScheme.primary);Text("Fila",color=Tx)};TextButton(onClick=onSearchCovers){Icon(Icons.Default.Search,null,tint=MaterialTheme.colorScheme.primary);Text("Capa",color=Tx)};TextButton(onClick=onAlbumInfo){Icon(Icons.Default.AutoStories,null,tint=MaterialTheme.colorScheme.primary);Text("Encarte",color=Tx)}}}}
-        itemsIndexed(album.tracks,key={_,track->track.uri.toString()}){index,t->
-            var menu by remember(t.uri){mutableStateOf(false)}
-            Row(Modifier.fillMaxWidth().clickable{onPlay(album.tracks,index)}.padding(start=22.dp,end=12.dp,top=7.dp,bottom=7.dp),verticalAlignment=Alignment.CenterVertically){
-                Text(if(t.trackNumber>0)t.trackNumber.toString() else "•",color=Mu,modifier=Modifier.width(30.dp))
-                Column(Modifier.weight(1f)){Text(t.title,color=Tx,maxLines=1,overflow=TextOverflow.Ellipsis);if(t.artist!=album.artist)Text(t.artist,color=Mu,style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)}
-                Text(time(t.durationMs),color=Mu,style=MaterialTheme.typography.labelSmall)
-                Box{
-                    IconButton(onClick={menu=true}){Icon(Icons.Default.MoreVert,"Ações da faixa",tint=Mu)}
-                    DropdownMenu(expanded=menu,onDismissRequest={menu=false}){
-                        DropdownMenuItem(text={Text("Adicionar à fila")},leadingIcon={Icon(Icons.Default.QueueMusic,null)},onClick={menu=false;onQueue(t)})
-                        DropdownMenuItem(text={Text(if(collections.isFavorite(t))"Remover dos favoritos" else "Adicionar aos favoritos")},leadingIcon={Icon(if(collections.isFavorite(t))Icons.Default.Favorite else Icons.Default.FavoriteBorder,null)},onClick={menu=false;scope.launch{collections.toggleFavorite(t)}})
+        }
+    }
+    val playAlbum = { onPlay(album.tracks, 0) }
+    val offline = offlineAction ?: if (album.tracks.any { it.uri.scheme == "http" }) {
+        OfflineGroupAction("Offline") { onDownloadBatch(album.tracks, "álbum ${album.title}") }
+    } else null
+
+    if (wide) {
+        BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 14.dp)) {
+            val detailWidth = (maxWidth * .32f).coerceIn(138.dp, 230.dp)
+            val coverSize = (maxHeight * .50f).coerceIn(72.dp, 138.dp)
+            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Column(
+                    Modifier.width(detailWidth).fillMaxHeight().verticalScroll(rememberScrollState())
+                        .padding(start = 2.dp, top = 8.dp, bottom = 8.dp),
+                ) {
+                    AlbumCoverWithRepairMenu(album, onRepair, Modifier.widthIn(max = coverSize).then(artwork))
+                    albumInfo()
+                    stars()
+                }
+                Column(Modifier.weight(1f).fillMaxHeight()) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.Default.ArrowBack, "Voltar à biblioteca", tint = MaterialTheme.colorScheme.primary)
+                        }
+                        TextButton(onClick = playAlbum) {
+                            Icon(Icons.Default.PlayArrow, null)
+                            Text("Reproduzir", maxLines = 1)
+                        }
+                        Spacer(Modifier.weight(1f))
+                        var expanded by remember(album.key) { mutableStateOf(false) }
+                        Box {
+                            IconButton(onClick = { expanded = true }) {
+                                Icon(Icons.Default.MoreHoriz, "Opções do álbum", tint = Mu)
+                            }
+                            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                                offline?.let {
+                                    DropdownMenuItem(text = { Text(it.label) },
+                                        leadingIcon = { Icon(Icons.Default.Download, null) },
+                                        onClick = { expanded = false; it.toggle() })
+                                }
+                                DropdownMenuItem(text = { Text("Adicionar à fila") },
+                                    leadingIcon = { Icon(Icons.Default.QueueMusic, null) },
+                                    onClick = { expanded = false; album.tracks.forEach(onQueue) })
+                                DropdownMenuItem(text = { Text("Buscar capa") },
+                                    leadingIcon = { Icon(Icons.Default.Image, null) },
+                                    onClick = { expanded = false; onSearchCovers() })
+                                DropdownMenuItem(text = { Text("Créditos e encarte") },
+                                    leadingIcon = { Icon(Icons.Default.AutoStories, null) },
+                                    onClick = { expanded = false; onAlbumInfo() })
+                                AlbumRepairMenuItem { expanded = false; onRepair() }
+                            }
+                        }
+                    }
+                    CobreDivider()
+                    LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 8.dp)) {
+                        albumTrackRows(album, collections, onPlay, onQueue, scope, compact = true)
                     }
                 }
             }
-            Spacer(Modifier.fillMaxWidth().height(1.dp).background(Line))
         }
+    } else {
+        LazyColumn(contentPadding = PaddingValues(bottom = 18.dp)) {
+            item {
+                Column(Modifier.padding(horizontal = 18.dp)) {
+                    TextButton(onClick = onBack) {
+                        Icon(Icons.Default.ArrowBack, null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Biblioteca", color = MaterialTheme.colorScheme.primary)
+                    }
+                    AlbumCoverWithRepairMenu(album, onRepair, artwork)
+                    albumInfo()
+                    stars()
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Button(onClick = playAlbum, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                            shape = RoundedCornerShape(24.dp)) {
+                            Icon(Icons.Default.PlayArrow, null)
+                            Text("Reproduzir")
+                        }
+                        offline?.let {
+                            TextButton(onClick = it.toggle) {
+                                Icon(Icons.Default.Download, null, tint = MaterialTheme.colorScheme.primary)
+                                Text(it.label, color = Tx)
+                            }
+                        }
+                        TextButton(onClick = { album.tracks.forEach(onQueue) }) {
+                            Icon(Icons.Default.QueueMusic, null, tint = MaterialTheme.colorScheme.primary)
+                            Text("Fila", color = Tx)
+                        }
+                        TextButton(onClick = onSearchCovers) {
+                            Icon(Icons.Default.Search, null, tint = MaterialTheme.colorScheme.primary)
+                            Text("Capa", color = Tx)
+                        }
+                        TextButton(onClick = onAlbumInfo) {
+                            Icon(Icons.Default.AutoStories, null, tint = MaterialTheme.colorScheme.primary)
+                            Text("Encarte", color = Tx)
+                        }
+                    }
+                }
+            }
+            albumTrackRows(album, collections, onPlay, onQueue, scope, compact = false)
+        }
+    }
+}
+
+private fun androidx.compose.foundation.lazy.LazyListScope.albumTrackRows(
+    album: Album,
+    collections: LibraryCollections,
+    onPlay: (List<Track>, Int) -> Unit,
+    onQueue: (Track) -> Unit,
+    scope: kotlinx.coroutines.CoroutineScope,
+    compact: Boolean,
+) {
+    itemsIndexed(album.tracks,key={_,track->track.uri.toString()}){index,t->
+        var menu by remember(t.uri){mutableStateOf(false)}
+        Row(Modifier.fillMaxWidth().clickable{onPlay(album.tracks,index)}.padding(start=if(compact)8.dp else 22.dp,end=if(compact)2.dp else 12.dp,top=if(compact)0.dp else 7.dp,bottom=if(compact)0.dp else 7.dp),verticalAlignment=Alignment.CenterVertically){
+            Text(if(t.trackNumber>0)t.trackNumber.toString() else "•",color=Mu,modifier=Modifier.width(30.dp))
+            Column(Modifier.weight(1f)){Text(t.title,color=Tx,maxLines=1,overflow=TextOverflow.Ellipsis);if(t.artist!=album.artist)Text(t.artist,color=Mu,style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)}
+            Text(time(t.durationMs),color=Mu,style=MaterialTheme.typography.labelSmall)
+            Box{
+                IconButton(onClick={menu=true}){Icon(Icons.Default.MoreVert,"Ações da faixa",tint=Mu)}
+                DropdownMenu(expanded=menu,onDismissRequest={menu=false}){
+                    DropdownMenuItem(text={Text("Adicionar à fila")},leadingIcon={Icon(Icons.Default.QueueMusic,null)},onClick={menu=false;onQueue(t)})
+                    DropdownMenuItem(text={Text(if(collections.isFavorite(t))"Remover dos favoritos" else "Adicionar aos favoritos")},leadingIcon={Icon(if(collections.isFavorite(t))Icons.Default.Favorite else Icons.Default.FavoriteBorder,null)},onClick={menu=false;scope.launch{collections.toggleFavorite(t)}})
+                }
+            }
+        }
+        Spacer(Modifier.fillMaxWidth().height(1.dp).background(Line))
     }
 }
 
@@ -419,9 +680,10 @@ private fun AlbumCoverWithRepairMenu(album: Album, onRepair: () -> Unit, artwork
     val scope=rememberCoroutineScope()
     var askSave by remember{mutableStateOf(false)};var playlistName by remember{mutableStateOf("")};var message by remember{mutableStateOf("")}
     if(askSave)AlertDialog(onDismissRequest={askSave=false},title={Text("Salvar como playlist")},text={OutlinedTextField(playlistName,{playlistName=it},singleLine=true,label={Text("Nome da playlist")},colors=fieldColors())},confirmButton={TextButton(onClick={scope.launch{if(collections.savePlaylist(playlistName,playback.queue)){message="Playlist salva.";askSave=false;playlistName=""}else message="Escolha um nome novo e uma fila com faixas."}}){Text("Salvar")}},dismissButton={TextButton(onClick={askSave=false}){Text("Cancelar")}})
-    Column(Modifier.fillMaxSize()){Row(Modifier.fillMaxWidth().padding(start=20.dp,end=12.dp,top=16.dp,bottom=10.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("A seguir",color=Tx,style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold);Text("${playback.queue.size} faixas na fila",color=Mu,style=MaterialTheme.typography.bodySmall)};TextButton(onClick={askSave},enabled=playback.queue.isNotEmpty()){Icon(Icons.Default.PlaylistAdd,null,tint=MaterialTheme.colorScheme.primary);Text("Salvar",color=Tx)};TextButton(onClick=player::clearQueue,enabled=playback.queue.isNotEmpty()){Icon(Icons.Default.DeleteOutline,null,tint=MaterialTheme.colorScheme.primary);Text("Limpar",color=Tx)}}
+    val wide = LocalWideMobileLayout.current
+    Column(Modifier.fillMaxSize()){Row(Modifier.fillMaxWidth().padding(start=20.dp,end=12.dp,top=if(wide)0.dp else 16.dp,bottom=if(wide)0.dp else 10.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){if(!wide)Text("A seguir",color=Tx,style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold);Text("${playback.queue.size} faixas na fila",color=Mu,style=MaterialTheme.typography.bodySmall)};TextButton(onClick={askSave},enabled=playback.queue.isNotEmpty()){Icon(Icons.Default.PlaylistAdd,null,tint=MaterialTheme.colorScheme.primary);Text("Salvar",color=Tx)};TextButton(onClick=player::clearQueue,enabled=playback.queue.isNotEmpty()){Icon(Icons.Default.DeleteOutline,null,tint=MaterialTheme.colorScheme.primary);Text("Limpar",color=Tx)}}
         if(message.isNotBlank())Text(message,color=MaterialTheme.colorScheme.primary,modifier=Modifier.padding(horizontal=20.dp,vertical=4.dp))
-        if(playback.queue.isEmpty())EmptyState(Icons.Default.QueueMusic,"Sua fila está vazia","Escolha um álbum ou faixa e adicione à fila.")else LazyColumn(contentPadding=PaddingValues(bottom=12.dp)){items(playback.queue.size,key={i->"${playback.queue[i].id}-$i"}){i->val t=playback.queue[i];val current=i==playback.currentIndex;Row(Modifier.fillMaxWidth().background(if(current)CardBg else Color.Transparent).padding(start=16.dp,end=4.dp,top=3.dp,bottom=3.dp),verticalAlignment=Alignment.CenterVertically){Cover(t,Modifier.size(46.dp).clip(RoundedCornerShape(7.dp)));Column(Modifier.weight(1f).clickable{player.playAt(i)}.padding(horizontal=10.dp,vertical=8.dp)){Text(t.title,color=if(current)MaterialTheme.colorScheme.primary else Tx,maxLines=1,overflow=TextOverflow.Ellipsis);Text(t.artist,color=Mu,style=MaterialTheme.typography.bodySmall,maxLines=1,overflow=TextOverflow.Ellipsis)};IconButton(onClick={player.moveInQueue(i,i-1)},enabled=i>0){Icon(Icons.Default.KeyboardArrowUp,"Mover para cima",tint=Mu)};IconButton(onClick={player.moveInQueue(i,i+1)},enabled=i<playback.queue.lastIndex){Icon(Icons.Default.KeyboardArrowDown,"Mover para baixo",tint=Mu)};IconButton(onClick={player.removeFromQueue(i)}){Icon(Icons.Default.Close,"Remover",tint=Mu)}}}}
+        if(playback.queue.isEmpty())EmptyState(Icons.Default.QueueMusic,"Sua fila está vazia","Escolha um álbum ou faixa e adicione à fila.")else LazyColumn(contentPadding=PaddingValues(bottom=12.dp)){items(playback.queue.size,key={i->"${playback.queue[i].id}-$i"}){i->val t=playback.queue[i];val current=i==playback.currentIndex;Row(Modifier.fillMaxWidth().background(if(current)CardBg else Color.Transparent).padding(start=16.dp,end=4.dp,top=3.dp,bottom=3.dp),verticalAlignment=Alignment.CenterVertically){Cover(t,Modifier.size(if(wide)34.dp else 46.dp).clip(RoundedCornerShape(7.dp)));Column(Modifier.weight(1f).clickable{player.playAt(i)}.padding(horizontal=10.dp,vertical=8.dp)){Text(t.title,color=if(current)MaterialTheme.colorScheme.primary else Tx,maxLines=1,overflow=TextOverflow.Ellipsis);Text(t.artist,color=Mu,style=MaterialTheme.typography.bodySmall,maxLines=1,overflow=TextOverflow.Ellipsis)};IconButton(onClick={player.moveInQueue(i,i-1)},enabled=i>0){Icon(Icons.Default.KeyboardArrowUp,"Mover para cima",tint=Mu)};IconButton(onClick={player.moveInQueue(i,i+1)},enabled=i<playback.queue.lastIndex){Icon(Icons.Default.KeyboardArrowDown,"Mover para baixo",tint=Mu)};IconButton(onClick={player.removeFromQueue(i)}){Icon(Icons.Default.Close,"Remover",tint=Mu)}}}}
     }
 }
 
