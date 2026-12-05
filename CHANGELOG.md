@@ -1,5 +1,11 @@
 # Histórico de versões — Cobre Mobile
 
+## 0.77.0 — Reconexão da biblioteca compartilhada
+
+- O Mobile lembra a pasta e o computador escolhidos. Use **Compartilhar novamente** em Conexões.
+- Se o Wi-Fi oscilar, um compartilhamento ativo tenta voltar por até dois minutos. A opção **Parar** encerra o compartilhamento e cancela a reconexão.
+- A retomada automática da faixa no computador requer Cobre Desktop 3.40.0.
+
 ## 0.76.1 — Encerramento do compartilhamento
 
 - Ao tocar em **Parar**, o celular fecha a transmissão e retira o catálogo em Conexões no Desktop imediatamente.

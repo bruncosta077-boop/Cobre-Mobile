@@ -1,5 +1,12 @@
 # Cobre Mobile — status
 
+## 0.77.0 — Reconexão da biblioteca compartilhada
+
+- O celular guarda a última pasta e o Desktop autorizado nesta conta. É preciso tocar em Compartilhar novamente para iniciar uma sessão.
+- O compartilhamento ativo tenta recuperar o Wi-Fi por até dois minutos e conserva a identidade da sessão quando muda de endereço.
+- A perda e a retomada do Wi-Fi foram testadas no Android emulado com a tela apagada. A validação em um celular físico continua pendente.
+- O teste também confirmou a configuração após reiniciar o aplicativo e que Parar, durante a reconexão, impede a retomada do compartilhamento.
+
 ## 0.76.1 — Encerramento do compartilhamento
 
 - O teste de ponta a ponta confirmou que Parar remove a fonte no Desktop imediatamente, depois de tocar e avançar em um WAV com a tela Android apagada.

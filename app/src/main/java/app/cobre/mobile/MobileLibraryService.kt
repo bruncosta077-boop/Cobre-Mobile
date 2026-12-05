@@ -10,6 +10,7 @@ import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
+import android.os.SystemClock
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -20,6 +21,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,6 +42,8 @@ internal class MobileLibraryService : Service() {
         private const val CHANNEL = "cobre_library_share"
         private const val NOTIFICATION_ID = 820
         private const val KEY_ALIAS = "cobre_mobile_library_tls_ec"
+        private const val HEARTBEAT_MS = 15_000L
+        private const val RECOVERY_MS = 120_000L
         private val current = MutableStateFlow(SharingState())
         @Volatile private var activeInstance: String? = null
         val sharing = current.asStateFlow()
@@ -79,36 +83,64 @@ internal class MobileLibraryService : Service() {
         var attemptedPublish = false
         var message = ""
         try {
-            val address = wifiAddress() ?: error("Conecte este celular ao Wi-Fi para compartilhar a biblioteca.")
             val tracks = LocalLibrary(this).load(folder)
             require(tracks.isNotEmpty()) { "Nenhuma música encontrada na pasta escolhida." }
             val (tls, cert) = tlsIdentity()
-            val connection = MobileLibraryPeer(contentResolver, tls, address, tracks)
-            connection.use {
-                peer = connection
-                val announce = JSONObject().put("instance", instance).put("desktopId", desktop)
-                    .put("host", address.hostAddress).put("port", connection.port).put("cert", cert)
-                val random = SecureRandom()
-                var token = ByteArray(32).also(random::nextBytes).toHex()
-                var beats = 0
-                while (kotlin.coroutines.coroutineContext.isActive) {
-                    check(wifiAddress() == address) { "A rede Wi-Fi mudou. Ative o compartilhamento novamente." }
-                    if (beats % 30 == 0 && beats != 0) token = ByteArray(32).also(random::nextBytes).toHex()
-                    attemptedPublish = true
-                    repo.advertiseMobileLibrary(origin, email, announce.put("token", token))
-                    if (!kotlin.coroutines.coroutineContext.isActive) break
-                    connection.authorize(token)
-                    val total = if (tracks.size == 1) "1 faixa disponível" else "${tracks.size} faixas disponíveis"
-                    if (activeInstance == instance) current.value = SharingState(true, "$total para $name.")
-                    beats++
-                    delay(15_000)
+            val total = if (tracks.size == 1) "1 faixa disponível" else "${tracks.size} faixas disponíveis"
+            val random = SecureRandom()
+            var token = ByteArray(32).also(random::nextBytes).toHex()
+            var renewTokenAt = SystemClock.elapsedRealtime() + 450_000
+            var nextBeat = 0L
+            var deadline = SystemClock.elapsedRealtime() + RECOVERY_MS
+            var bound: Inet4Address? = null
+            while (kotlin.coroutines.coroutineContext.isActive) {
+                check(repo.serverUrl == origin && repo.savedEmail.equals(email, true)) { "A conta Cobre ID ativa mudou." }
+                val address = wifiAddress()
+                if (address != bound) {
+                    peer?.close()
+                    peer = null
+                    bound = address
+                    nextBeat = 0
                 }
+                val now = SystemClock.elapsedRealtime()
+                if (now >= deadline) error("O compartilhamento expirou. Verifique o Wi-Fi e tente novamente.")
+                if (address == null) {
+                    show("Reconectando ao Wi-Fi…")
+                } else if (now >= nextBeat) {
+                    try {
+                        val connection = peer ?: MobileLibraryPeer(contentResolver, tls, address, tracks).also { peer = it }
+                        if (now >= renewTokenAt) {
+                            token = ByteArray(32).also(random::nextBytes).toHex()
+                            renewTokenAt = now + 450_000
+                        }
+                        val announce = JSONObject().put("instance", instance).put("desktopId", desktop)
+                            .put("host", address.hostAddress).put("port", connection.port).put("cert", cert).put("token", token)
+                        attemptedPublish = true
+                        repo.advertiseMobileLibrary(origin, email, announce)
+                        kotlin.coroutines.coroutineContext.ensureActive()
+                        connection.authorize(token)
+                        deadline = SystemClock.elapsedRealtime() + RECOVERY_MS
+                        nextBeat = SystemClock.elapsedRealtime() + HEARTBEAT_MS
+                        show("$total para $name.")
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: CobreIdException) {
+                        if (failure.statusCode in listOf(401, 403, 404) || !repo.hasSavedSession) throw failure
+                        show("Reconectando ao Cobre Server…")
+                        nextBeat = SystemClock.elapsedRealtime() + 3_000
+                    } catch (_: java.net.SocketException) {
+                        show("Reconectando ao Wi-Fi…")
+                        nextBeat = SystemClock.elapsedRealtime() + 3_000
+                    }
+                }
+                delay(2_000)
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
             message = failure.message ?: "Não foi possível compartilhar esta biblioteca."
         } finally {
+            peer?.close()
             peer = null
             withContext(NonCancellable) {
                 withContext(Dispatchers.Main) {
@@ -118,6 +150,10 @@ internal class MobileLibraryService : Service() {
                 if (attemptedPublish) runCatching { repo.withdrawMobileLibrary(origin, email, instance) }
             }
         }
+    }
+
+    private fun show(message: String) {
+        if (activeInstance == instance) current.value = SharingState(true, message)
     }
 
     @Suppress("DEPRECATION")
