@@ -150,6 +150,8 @@ fun AccountPage(
             OutlinedButton(onClick = { showJam = true }) { Text("Cobre Jam") }
         }
 
+        if (state.signedIn) ShareLibraryCard(repository)
+
         if (state.message.isNotBlank()) {
             Surface(
                 color = (if (state.error) AccountError else AccountGood).copy(alpha = .12f),

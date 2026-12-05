@@ -1,5 +1,11 @@
 # Histórico de versões — Cobre Mobile
 
+## 0.76.0 — Biblioteca do celular no computador
+
+- Escolha uma pasta em **Conexões → Compartilhar biblioteca** e autorize um computador da sua conta. Ele lê as músicas direto do celular pelo Wi-Fi.
+- A notificação do Android informa quando a biblioteca está compartilhada e oferece a opção **Parar**.
+- Requer Cobre Server 1.14.0 e Cobre Desktop 3.39.0.
+
 ## 0.75.0 — Capas salvas na abertura
 
 - As miniaturas já carregadas aparecem junto da biblioteca salva, inclusive as do Desktop pareado.

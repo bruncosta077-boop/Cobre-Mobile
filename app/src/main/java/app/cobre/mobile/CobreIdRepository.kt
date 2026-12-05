@@ -1,6 +1,7 @@
 package app.cobre.mobile
 
 import android.content.Context
+import android.content.Intent
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -80,6 +81,7 @@ class CobreIdRepository(context: Context) {
         val identityChanged = runCatching { normalizeUrl(serverUrl) }.getOrDefault("") != normalizedServer ||
             savedEmail.trim().lowercase() != normalizedEmail.lowercase()
         if (identityChanged) {
+            appContext.stopService(Intent(appContext, MobileLibraryService::class.java))
             accessToken = null
             check(secretPrefs.edit().clear().commit()) { "Não foi possível encerrar a sessão anterior com segurança." }
         }
@@ -136,6 +138,22 @@ class CobreIdRepository(context: Context) {
     }
 
     suspend fun restoreSession() = withContext(Dispatchers.IO) { refreshBlocking() }
+
+    internal suspend fun advertiseMobileLibrary(origin: String, email: String, data: JSONObject) = withContext(Dispatchers.IO) {
+        check(origin == serverUrl && email.equals(savedEmail, true) && hasSavedSession) { "A conta Cobre ID ativa mudou." }
+        try {
+            requestBlocking("/v1/mobile-library", "PUT", data, requestOrigin = origin)
+        } catch (error: CobreIdException) {
+            if (error.statusCode == 404) throw CobreIdException("Atualize o Cobre Server para usar a biblioteca do celular.", 404)
+            throw error
+        }
+    }
+
+    internal suspend fun withdrawMobileLibrary(origin: String, email: String, instance: String) = withContext(Dispatchers.IO) {
+        if (origin == serverUrl && email.equals(savedEmail, true) && hasSavedSession) {
+            requestBlocking("/v1/mobile-library/stop", "POST", JSONObject().put("instance", instance), requestOrigin = origin)
+        }
+    }
 
     suspend fun loadDevices(): List<CobreDevice> = withContext(Dispatchers.IO) {
         val result = requestBlocking("/v1/devices", "GET", null)
@@ -340,6 +358,7 @@ class CobreIdRepository(context: Context) {
     }
 
     suspend fun logout() = withContext(Dispatchers.IO) {
+        appContext.stopService(Intent(appContext, MobileLibraryService::class.java))
         try { requestBlocking("/v1/logout", "POST", JSONObject()) } finally {
             accessToken = null
             secretPrefs.edit().remove("refresh_token").apply()
@@ -351,6 +370,7 @@ class CobreIdRepository(context: Context) {
     suspend fun deleteAccount(password: String) = withContext(Dispatchers.IO) {
         require(password.isNotBlank()) { "Digite sua senha para confirmar a exclusão." }
         requestBlocking("/v1/account/deletion", "POST", JSONObject().put("password", password))
+        appContext.stopService(Intent(appContext, MobileLibraryService::class.java))
         accessToken = null
         clearDesktopGrant() // Notifies PlaybackService to remove its in-memory Authorization header.
         secretPrefs.edit().clear().commit()
@@ -412,7 +432,7 @@ class CobreIdRepository(context: Context) {
             val response = if (responseText.isBlank()) JSONObject() else JSONObject(responseText)
             if (status == 401 && authorize && allowRefresh && path != "/v1/refresh" && hasSavedSession) {
                 refreshBlocking()
-                return requestBlocking(path, method, body, authorize, allowRefresh = false)
+                return requestBlocking(path, method, body, authorize, allowRefresh = false, requestOrigin = requestOrigin)
             }
             if (status !in 200..299) throw CobreIdException(response.optString("message", "Falha de conexão com o servidor."), status)
             return response

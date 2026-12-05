@@ -1,5 +1,12 @@
 # Cobre Mobile — status
 
+## 0.76.0 — Biblioteca compartilhada pelo celular
+
+- Compartilhamento manual por pasta e por computador autorizado na mesma conta Cobre ID. O celular mantém o serviço ativo com notificação e botão para parar.
+- O catálogo é paginado e o áudio aceita leitura por intervalo. Atualizações do conteúdo entram ao reiniciar o compartilhamento.
+- Emulador Android e Desktop de teste confirmaram a autorização, a negociação HTTPS e a retomada exata de um WAV com a tela Android apagada. A validação em um telefone físico permanece pendente.
+- A TV e o acesso pela VPN ficam para outra etapa.
+
 ## 0.75.0 — Capas salvas na abertura
 
 - Miniaturas privadas com gravação atômica em segundo plano e limites de espaço e quantidade. A grade salva lê as capas em disco enquanto a conexão do Desktop é restabelecida.
