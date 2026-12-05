@@ -147,14 +147,16 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
     onAlbumOrder:(AlbumOrder)->Unit={}, onReviewLibrary:()->Unit={},
     savedShelf: StartupAlbumShelf? = null,
     startupScope: StartupShelfScope,
-    offlineAlbumAction:(Album)->OfflineGroupAction?={null}){
+    offlineAlbumAction:(Album)->OfflineGroupAction?={null},
+    albumCopies: Map<String, AlbumCopy> = emptyMap(), onPlayCopy: (List<Track>) -> Unit = {}) {
     val wide = LocalWideMobileLayout.current
     var pendingDates by androidx.compose.runtime.saveable.rememberSaveable(artist?.name) { mutableStateOf(false) }
     val recordMotion = artist == null && tab == LibraryTab.Albums &&
         albumLayout == MobileAlbumLayout.Records && animationsEnabled()
     val detail: @Composable (Album, Modifier) -> Unit = { item, artwork ->
         AlbumPage(item, collections, onBack, onPlay, onQueue, onDownloadBatch,
-            { onSearchCovers(item) }, { onAlbumInfo(item) }, { onRepair(item) }, artwork, offlineAlbumAction(item))
+            { onSearchCovers(item) }, { onAlbumInfo(item) }, { onRepair(item) }, artwork, offlineAlbumAction(item),
+            albumCopies[item.key], onPlayCopy)
     }
     val q=query.trim().lowercase()
     val preview = savedShelf?.takeIf { source == LibrarySource.All && artist == null && tab == LibraryTab.Albums && q.isBlank() }
@@ -225,28 +227,10 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
                     }
                 }
             }
-            if (!wide) CobrePillRow(Modifier.padding(top=6.dp)){
-                LibrarySource.entries.forEach{item->
-                    val icon=when(item){LibrarySource.All->Icons.Default.LibraryMusic;LibrarySource.Phone->Icons.Default.PhoneAndroid;LibrarySource.Desktop->Icons.Default.Computer;LibrarySource.Downloaded->Icons.Default.Download}
-                    CobrePill(item.label,counts[item]?:0,item==source,icon){onSource(item)}
-                }
-            }
             if(downloadMessage.isNotBlank()) CobreCard(Modifier.padding(start=16.dp,end=16.dp,top=if(wide)3.dp else 10.dp)){
                 Column(Modifier.fillMaxWidth().padding(vertical=6.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                     Text(downloadMessage,color=CobreColors.Creme,style=MaterialTheme.typography.bodySmall,maxLines=2,overflow=TextOverflow.Ellipsis)
                     if(activeDownload!=null) LinearProgressIndicator(progress={downloadProgress/100f},modifier=Modifier.fillMaxWidth(),color=MaterialTheme.colorScheme.primary,trackColor=CobreColors.Trilho)
-                }
-            }
-            if(!wide && (source==LibrarySource.All||source==LibrarySource.Desktop)){
-                val desktopConnected=desktopStatus.startsWith("Computador conectado")
-                val desktopLoading=desktopStatus.startsWith("Conectando")
-                val statusLabel=when{desktopConnected->"Computador conectado · ${sourceCounts[LibrarySource.Desktop]?:0} faixas";desktopLoading->"Conectando ao Desktop…";desktopStatus.isBlank()->"Computador não conectado · entre no mesmo Cobre ID e leia o QR do Desktop";else->desktopStatus}
-                // Status do computador numa linha discreta, como a barra de status do Desktop.
-                Row(Modifier.fillMaxWidth().padding(start=18.dp,end=6.dp,top=6.dp),verticalAlignment=Alignment.CenterVertically){
-                    val dot=if(desktopConnected)CobreColors.Patina else if(desktopLoading)MaterialTheme.colorScheme.primary else CobreColors.Pedra
-                    Box(Modifier.size(7.dp).clip(CircleShape).background(dot))
-                    Text(statusLabel,color=CobreColors.Pedra,style=MaterialTheme.typography.bodySmall,maxLines=2,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f).padding(start=8.dp))
-                    TextButton(onClick=onOpenConnections){Text(if(desktopConnected)"Conexão" else "Conectar",color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.SemiBold,maxLines=1)}
                 }
             }
             val pendingCount = preview?.pending?.size ?: libraryViews?.pending?.size ?: 0
@@ -257,9 +241,7 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
                 listOf("Álbuns", "Artistas", "Faixas"), tab.ordinal,
                 if (!wide && orderAction == null) "${filtered.size} faixas" else null,
                 Modifier.padding(top = if (wide) 0.dp else 4.dp), compact = wide,
-                trailingAction = if (wide) {
-                    { WideLibraryActions(source, counts, desktopStatus, onSource, onOpenConnections, orderAction) }
-                } else orderAction,
+                trailingAction = { LibraryActions(source, counts, desktopStatus, onSource, onOpenConnections, orderAction) },
             ) { onTab(LibraryTab.entries[it]) }
             when{preview == null && filtered.isEmpty() && savedShelf != null->Loading("Atualizando sua biblioteca…")
                 preview == null && filtered.isEmpty()->EmptyState(Icons.Default.LibraryMusic,if(source==LibrarySource.Downloaded)"Nenhuma faixa baixada" else if(q.isBlank())"Sua biblioteca está vazia" else "Nada encontrado",if(source==LibrarySource.Downloaded)"Na aba Computador, abra Faixas e toque no ícone de download para ouvir sem conexão." else if(q.isBlank()&&desktopStatus.isNotBlank()&&!desktopStatus.startsWith("Computador conectado"))desktopStatus else if(q.isBlank())"Conecte o computador para acessar sua coleção, ou escolha uma pasta local nas configurações." else "Tente outro nome de faixa, álbum ou artista.",actionLabel=if(source==LibrarySource.Downloaded)"" else "Conectar computador",action=if(source==LibrarySource.Downloaded)null else onOpenConnections)
@@ -315,22 +297,16 @@ private fun librarySourceIcon(source: LibrarySource) = when (source) {
 }
 
 @Composable
-private fun WideLibraryActions(
+private fun LibraryActions(
     source: LibrarySource, counts: Map<LibrarySource, Int>, desktopStatus: String,
     onSource: (LibrarySource) -> Unit, onOpenConnections: () -> Unit, orderAction: (@Composable () -> Unit)?,
 ) {
     var expanded by remember { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box {
-            TextButton(
-                onClick = { expanded = true },
-                contentPadding = PaddingValues(horizontal = 6.dp),
-                modifier = Modifier.heightIn(min = 48.dp),
-            ) {
-                Icon(librarySourceIcon(source), "Origem da biblioteca", modifier = Modifier.size(17.dp))
-                Spacer(Modifier.width(4.dp))
-                Text(source.label, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp)
-                Icon(Icons.Default.KeyboardArrowDown, null, modifier = Modifier.size(16.dp))
+            IconButton(onClick = { expanded = true }, modifier = Modifier.size(44.dp)) {
+                Icon(librarySourceIcon(source), "Fontes da biblioteca · ${source.label}", modifier = Modifier.size(19.dp),
+                    tint = if (source == LibrarySource.All) Mu else MaterialTheme.colorScheme.primary)
             }
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                 LibrarySource.entries.forEach { option ->
@@ -341,14 +317,14 @@ private fun WideLibraryActions(
                         onClick = { onSource(option); expanded = false },
                     )
                 }
+                DropdownMenuItem(
+                    text = { Text(if (desktopStatus.startsWith("Computador conectado")) "Conexões · PC conectado" else "Conexões") },
+                    leadingIcon = { Icon(Icons.Default.Devices, null) },
+                    onClick = { expanded = false; onOpenConnections() },
+                )
             }
         }
         orderAction?.invoke()
-        IconButton(onClick = onOpenConnections, modifier = Modifier.size(48.dp)) {
-            val connected = desktopStatus.startsWith("Computador conectado")
-            Icon(Icons.Default.Devices, if (connected) "Conexões · Desktop conectado" else "Conexões",
-                tint = if (connected) CobreColors.Patina else CobreColors.Pedra, modifier = Modifier.size(20.dp))
-        }
     }
 }
 
@@ -399,9 +375,22 @@ internal class LibrarySnapshot(
     val rawTracks: List<Track>,
     val correctedTracks: List<Track>,
     val tracksBySource: Map<LibrarySource, List<Track>>,
+    val albumCopies: Map<String, AlbumCopy>,
 ) {
     val sourceCounts = tracksBySource.mapValues { it.value.size }
 }
+
+internal data class AlbumCopy(val label: String, val tracks: List<Track>)
+
+private fun Track.catalogSong() = CatalogSong(albumArtist.ifBlank { artist }, album, year, artist, title,
+    discNumber.coerceAtLeast(1), trackNumber, (durationMs + 500L) / 1000L).normalized()
+
+private fun completeEditions(tracks: List<Track>): Map<List<CatalogSong>, List<Track>> =
+    tracks.groupBy(Track::albumGroupKey).values.mapNotNull { album ->
+        catalogAlbumSignature(album.map(Track::catalogSong))?.let { it to album }
+    }.groupBy({ it.first }, { it.second }).mapNotNull { (signature, albums) ->
+        albums.singleOrNull()?.let { signature to it }
+    }.toMap()
 
 internal fun buildLibrarySnapshot(
     local: List<Track>, offline: List<Track>, remote: List<Track>, corrections: Map<String, TrackCorrection>,
@@ -414,7 +403,19 @@ internal fun buildLibrarySnapshot(
     val corrected = if (corrections.isEmpty()) raw else raw.map {
         corrections[it.libraryIdentity()]?.apply(it) ?: it
     }
-    return LibrarySnapshot(raw, corrected, LibrarySource.entries.associateWith { selectLibrarySource(corrected, it) })
+    val bySource = LibrarySource.entries.associateWith { selectLibrarySource(corrected, it) }
+    val onPhone = bySource.getValue(LibrarySource.Phone)
+    val onDesktop = bySource.getValue(LibrarySource.Desktop)
+    val copies = if (onPhone.isEmpty() || onDesktop.isEmpty()) emptyMap() else buildMap {
+        val desktop = completeEditions(onDesktop)
+        completeEditions(onPhone).forEach { (signature, phone) ->
+            val computer = desktop[signature] ?: return@forEach
+            val order = compareBy<Track>({ it.discNumber.coerceAtLeast(1) }, { it.trackNumber })
+            put(phone.first().albumGroupKey(), AlbumCopy("Tocar pelo computador", computer.sortedWith(order)))
+            put(computer.first().albumGroupKey(), AlbumCopy("Tocar pelo celular", phone.sortedWith(order)))
+        }
+    }
+    return LibrarySnapshot(raw, corrected, bySource, copies)
 }
 
 internal class LibraryViews(
@@ -492,10 +493,7 @@ internal fun selectLibrarySource(tracks:List<Track>,source:LibrarySource):List<T
     val firstSource = candidates.firstOrNull()?.let { (it.sourceUri ?: it.uri).scheme }
     if (candidates.none { (it.sourceUri ?: it.uri).scheme != firstSource }) return candidates
     val groupByTrack = candidates.associateWith(Track::albumGroupKey)
-    val songs = candidates.associateWith { track ->
-        CatalogSong(track.albumArtist, track.album, track.year, track.artist, track.title,
-            track.discNumber.coerceAtLeast(1), track.trackNumber, (track.durationMs + 500L) / 1000L).normalized()
-    }
+    val songs = candidates.associateWith(Track::catalogSong)
     val editionIds = HashMap<List<CatalogSong>, Int>()
     val counterparts = candidates.groupBy { groupByTrack.getValue(it) }.mapValues { (_, albumTracks) ->
         catalogAlbumSignature(albumTracks.map(songs::getValue))?.let { edition ->
@@ -614,7 +612,8 @@ private fun AlbumCoverWithRepairMenu(album: Album, onRepair: () -> Unit, artwork
     }
 }
 
-@Composable internal fun AlbumPage(album:Album,collections:LibraryCollections,onBack:()->Unit,onPlay:(List<Track>,Int)->Unit,onQueue:(Track)->Unit,onDownloadBatch:(List<Track>,String)->Unit,onSearchCovers:()->Unit,onAlbumInfo:()->Unit,onRepair:()->Unit,artwork:Modifier=Modifier,offlineAction:OfflineGroupAction?=null){
+@Composable internal fun AlbumPage(album:Album,collections:LibraryCollections,onBack:()->Unit,onPlay:(List<Track>,Int)->Unit,onQueue:(Track)->Unit,onDownloadBatch:(List<Track>,String)->Unit,onSearchCovers:()->Unit,onAlbumInfo:()->Unit,onRepair:()->Unit,artwork:Modifier=Modifier,offlineAction:OfflineGroupAction?=null,
+    albumCopy: AlbumCopy? = null, onPlayCopy: (List<Track>) -> Unit = {}) {
     val scope = rememberCoroutineScope()
     val rating = collections.rating(album)
     val wide = LocalWideMobileLayout.current
@@ -649,6 +648,13 @@ private fun AlbumCoverWithRepairMenu(album: Album, onRepair: () -> Unit, artwork
     val offline = offlineAction ?: if (album.tracks.any { it.uri.scheme == "http" }) {
         OfflineGroupAction("Offline") { onDownloadBatch(album.tracks, "álbum ${album.title}") }
     } else null
+    val copyItem: @Composable (() -> Unit) -> Unit = { close ->
+        albumCopy?.let { copy ->
+            DropdownMenuItem(text = { Text(copy.label) },
+                leadingIcon = { Icon(Icons.Default.Devices, null) },
+                onClick = { close(); onPlayCopy(copy.tracks) })
+        }
+    }
 
     if (wide) {
         BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 14.dp)) {
@@ -679,6 +685,7 @@ private fun AlbumCoverWithRepairMenu(album: Album, onRepair: () -> Unit, artwork
                                 Icon(Icons.Default.MoreHoriz, "Opções do álbum", tint = Mu)
                             }
                             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                                copyItem { expanded = false }
                                 offline?.let {
                                     DropdownMenuItem(text = { Text(it.label) },
                                         leadingIcon = { Icon(Icons.Default.Download, null) },
@@ -740,6 +747,13 @@ private fun AlbumCoverWithRepairMenu(album: Album, onRepair: () -> Unit, artwork
                         TextButton(onClick = onAlbumInfo) {
                             Icon(Icons.Default.AutoStories, null, tint = MaterialTheme.colorScheme.primary)
                             Text("Encarte", color = Tx)
+                        }
+                        if (albumCopy != null) {
+                            var expanded by remember(album.key) { mutableStateOf(false) }
+                            Box {
+                                IconButton(onClick = { expanded = true }) { Icon(Icons.Default.MoreHoriz, "Opções do álbum", tint = Mu) }
+                                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) { copyItem { expanded = false } }
+                            }
                         }
                     }
                 }

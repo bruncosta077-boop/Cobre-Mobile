@@ -639,6 +639,11 @@ class MainActivity:ComponentActivity(){
         }
         fun available(track: Track): Track? = if (track.desktopHostId != collectionHost) track
             else track.offlineRemoteId()?.let(copiesById::get)
+                ?: librarySnapshot?.albumCopies?.get(track.albumGroupKey())?.tracks?.firstOrNull { alternate ->
+                    alternate.uri.scheme == "content" &&
+                        alternate.discNumber.coerceAtLeast(1) == track.discNumber.coerceAtLeast(1) &&
+                        alternate.trackNumber == track.trackNumber
+                }
         if (available(selected) == null) {
             Toast.makeText(context, "Esta faixa ainda não está baixada.", Toast.LENGTH_SHORT).show()
             return
@@ -717,7 +722,8 @@ class MainActivity:ComponentActivity(){
                                 pinnedLibrary?.host?.let(item::offlineGroup)?.let { group ->
                                     OfflineGroupAction(offlineLabel(groupsByKey[group.key], copiesById)) { toggleOfflineGroup(group) }
                                 }
-                            })
+                            }, albumCopies = librarySnapshot?.albumCopies.orEmpty(),
+                            onPlayCopy = { playAvailable(it, 0, player::play) })
                     }
                     Page.Queue->QueuePage(playback,player,collections)
                     Page.Collections -> if (showSharedCollection && shared != null) {

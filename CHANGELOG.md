@@ -1,5 +1,10 @@
 # Histórico de versões — Cobre Mobile
 
+## 0.79.0 — Biblioteca unificada
+
+- A biblioteca abre com as fontes reunidas. Use o ícone de fontes ao lado das abas para acessar Celular, Computador, Baixadas e Conexões.
+- O catálogo prefere a cópia no celular ou baixada quando as duas fontes têm a mesma edição. O menu do álbum oferece a reprodução pela outra fonte quando a equivalência é confirmada.
+
 ## 0.78.0 — Compartilhar a biblioteca com a TV
 
 - Em **Conexões → Compartilhar biblioteca**, escolha um computador ou uma TV vinculados à sua conta Cobre ID.
