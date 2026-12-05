@@ -29,6 +29,8 @@ internal fun ByteArray.toHex() = buildString(size * 2) {
         append(digits[byte.toInt() and 0xf])
     }
 }
+internal fun Track.shareTrackKey(): String =
+    MessageDigest.getInstance("SHA-256").digest(libraryIdentity().toByteArray(Charsets.UTF_8)).toHex()
 private val trackRoute = Regex("/v1/tracks/([0-9a-f]{64})/(stream|cover)")
 private val catalogRoute = Regex("/v1/library(?:\\?offset=([0-9]{1,8}))?")
 private val rangePattern = Regex("bytes=([0-9]{0,19})-([0-9]{0,19})")
@@ -63,7 +65,7 @@ internal class MobileLibraryPeer(
     tracks: List<Track>,
 ) : Closeable {
     private fun id(value: String) = MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).toHex()
-    private val library = tracks.filter { (it.sourceUri ?: it.uri).scheme == "content" }.associateBy { id(it.libraryIdentity()) }
+    internal val library = tracks.filter { (it.sourceUri ?: it.uri).scheme == "content" }.associateBy(Track::shareTrackKey)
     private val coverByAlbum = library.values.distinctBy(Track::albumGroupKey).associateBy(Track::albumGroupKey)
     private val albumIds = coverByAlbum.keys.associateWith(::id)
     private val covers = object : LruCache<String, ByteArray>(8 * 1024 * 1024) {

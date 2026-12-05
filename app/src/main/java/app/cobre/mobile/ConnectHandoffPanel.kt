@@ -29,7 +29,14 @@ internal data class ConnectDevice(
     val title: String?,
     val handoffId: String?,
     val status: String?,
-)
+    val canPlay: Boolean = false,
+    val canNext: Boolean = false,
+    val canPrevious: Boolean = false,
+    val playing: Boolean = false,
+    val extraLibraryId: String = "",
+) {
+    fun accepts(id: String?) = !id.isNullOrBlank() && (id == libraryId || id == extraLibraryId)
+}
 
 internal fun parseConnectDevices(root: JSONObject): List<ConnectDevice> {
     val list = root.optJSONArray("devices") ?: return emptyList()
@@ -37,10 +44,14 @@ internal fun parseConnectDevices(root: JSONObject): List<ConnectDevice> {
         val row = list.optJSONObject(index) ?: return@mapNotNull null
         val state = row.optJSONObject("connect")
         val transfer = row.optJSONObject("handoff")
+        val tv = row.optString("type") == "tv" && state?.optBoolean("mobileControl") == true
         ConnectDevice(row.getString("id"), row.optString("name", "Aparelho Cobre"), row.optBoolean("current"),
             state?.optString("libraryId").orEmpty(), state?.optBoolean("canSendQueue") == true,
             row.optJSONObject("meta")?.optJSONObject("nowPlaying")?.optString("title")?.takeIf(String::isNotBlank),
-            transfer?.optString("id"), transfer?.optString("status"))
+            transfer?.optString("id"), transfer?.optString("status"),
+            tv && state?.optBoolean("canPlay") == true, tv && state?.optBoolean("canNext") == true,
+            tv && state?.optBoolean("canPrevious") == true, state?.optBoolean("playRequested") == true,
+            state?.optString("extraLibraryId").orEmpty())
     }
 }
 
@@ -48,6 +59,7 @@ internal fun parseConnectDevices(root: JSONObject): List<ConnectDevice> {
 internal fun ConnectHandoffPanel(
     listDevices: suspend () -> List<ConnectDevice>,
     send: suspend (from: String, to: String) -> String,
+    control: suspend (device: String, action: String) -> Unit,
     button: @Composable (label: String, enabled: Boolean, action: () -> Unit) -> Unit,
 ) {
     var devices by remember { mutableStateOf(emptyList<ConnectDevice>()) }
@@ -105,7 +117,23 @@ internal fun ConnectHandoffPanel(
     }
 
     val own = devices.firstOrNull(ConnectDevice::current)
-    val targets = devices.filter { !it.current && it.libraryId.isNotBlank() && it.libraryId == own?.libraryId }
+    fun command(device: String, action: String) {
+        if (submitting) return
+        submitting = true
+        feedback = ""
+        scope.launch {
+            try {
+                control(device, action)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                feedback = failure.message ?: "A TV não respondeu."
+            } finally { submitting = false }
+        }
+    }
+
+    val targets = devices.filter { !it.current && (it.canPlay || it.canNext || it.canPrevious ||
+        it.accepts(own?.libraryId) || own?.accepts(it.libraryId) == true) }
     val ready = online && transferId == null && !submitting
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (targets.isEmpty()) Text(
@@ -116,9 +144,16 @@ internal fun ConnectHandoffPanel(
             Column(Modifier.fillMaxWidth()) {
                 Text(target.name)
                 target.title?.let { Text(it, maxLines = 1) }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    button("Enviar fila", ready && own?.canSend == true) { own?.let { request(it.id, target.id) } }
-                    button("Trazer fila", ready && target.canSend) { own?.let { request(target.id, it.id) } }
+                if (target.accepts(own?.libraryId) || own?.accepts(target.libraryId) == true) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    button("Enviar fila", ready && own?.canSend == true && target.accepts(own.libraryId)) { own?.let { request(it.id, target.id) } }
+                    button("Trazer fila", ready && target.canSend && own?.accepts(target.libraryId) == true) { own?.let { request(target.id, it.id) } }
+                }
+                if (target.canPlay || target.canNext || target.canPrevious) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    button("Anterior", ready && target.canPrevious) { command(target.id, "previous") }
+                    button(if (target.playing) "Pausar" else "Tocar", ready && target.canPlay) {
+                        command(target.id, if (target.playing) "pause" else "play")
+                    }
+                    button("Próxima", ready && target.canNext) { command(target.id, "next") }
                 }
             }
         }

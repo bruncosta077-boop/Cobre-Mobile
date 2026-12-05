@@ -451,6 +451,8 @@ internal fun mobileMediaItem(track: Track, artwork: Uri?) = MediaItem.Builder().
                 if (track.desktopHostId != null && sourceId != null) {
                     putString(HANDOFF_HOST, track.desktopHostId)
                     putInt(HANDOFF_SOURCE_ID, sourceId)
+                } else if ((track.sourceUri ?: track.uri).scheme == "content") {
+                    putString(HANDOFF_PHONE_TRACK, track.shareTrackKey())
                 }
                 putLong("app.cobre.track.duration", track.durationMs)
                 putString("app.cobre.track.edition", track.albumEditionId)

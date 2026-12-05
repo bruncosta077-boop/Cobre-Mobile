@@ -10,9 +10,11 @@ import kotlinx.coroutines.delay
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal data class HandoffLibrary(val id: String, val grantId: String, val origin: String)
+internal data class HandoffLibrary(val id: String, val grantId: String, val origin: String, val phone: Boolean = false)
 internal const val HANDOFF_HOST = "app.cobre.connect.host"
 internal const val HANDOFF_SOURCE_ID = "app.cobre.connect.track"
+internal const val HANDOFF_PHONE_TRACK = "app.cobre.connect.phoneTrack"
+private val phoneKey = Regex("[a-f0-9]{64}")
 private const val MAX_HANDOFF_TRACKS = 1000
 
 internal data class ConnectQueue(
@@ -23,13 +25,16 @@ internal data class ConnectQueue(
     val playing: Boolean,
     val shuffle: Boolean,
     val repeatMode: Int,
+    val phoneTracks: List<String> = emptyList(),
 ) {
-    fun json(): JSONObject = JSONObject().put("hostId", hostId).put("trackIds", JSONArray(trackIds))
+    val count: Int get() = if (phoneTracks.isEmpty()) trackIds.size else phoneTracks.size
+    fun json(): JSONObject = JSONObject().put("hostId", hostId)
+        .put("trackIds", JSONArray(if (phoneTracks.isEmpty()) trackIds else phoneTracks))
         .put("index", index).put("positionMs", positionMs).put("playing", playing)
         .put("shuffle", shuffle).put("repeatMode", repeatMode)
 
     companion object {
-        fun parse(raw: JSONObject?, hostId: String): ConnectQueue? {
+        fun parse(raw: JSONObject?, hostId: String, phone: Boolean = false): ConnectQueue? {
             if (raw == null || raw.optString("hostId") != hostId) return null
             val ids = raw.optJSONArray("trackIds") ?: return null
             val index = raw.optInt("index", -1)
@@ -37,8 +42,11 @@ internal data class ConnectQueue(
             val repeat = raw.optInt("repeatMode", -1)
             if (ids.length() !in 1..MAX_HANDOFF_TRACKS || index !in 0 until ids.length() ||
                 position !in 0L..86_400_000L || repeat !in 0..2) return null
-            val tracks = (0 until ids.length()).map { i -> ids.optInt(i, -1).takeIf { it >= 0 } ?: return null }
-            return ConnectQueue(hostId, tracks, index, position, raw.optBoolean("playing"), raw.optBoolean("shuffle"), repeat)
+            val shared = if (phone) (0 until ids.length()).map { i ->
+                (ids.opt(i) as? String)?.takeIf(phoneKey::matches) ?: return null
+            } else emptyList()
+            val tracks = if (phone) emptyList() else (0 until ids.length()).map { i -> ids.optInt(i, -1).takeIf { it >= 0 } ?: return null }
+            return ConnectQueue(hostId, tracks, index, position, raw.optBoolean("playing"), raw.optBoolean("shuffle"), repeat, shared)
         }
     }
 }
@@ -50,7 +58,15 @@ internal fun Player.connectTrackId(index: Int, hostId: String): Int? {
     return extras.getInt(HANDOFF_SOURCE_ID, -1).takeIf { it >= 0 }
 }
 
-internal fun Player.connectQueue(hostId: String): ConnectQueue? {
+internal fun Player.connectPhoneTrack(index: Int, hostId: String): String? {
+    if (index !in 0 until mediaItemCount) return null
+    val extras = getMediaItemAt(index).mediaMetadata.extras ?: return null
+    val source = extras.getString(HANDOFF_HOST)
+    if (source != null && source != hostId) return null
+    return extras.getString(HANDOFF_PHONE_TRACK)?.takeIf(phoneKey::matches)
+}
+
+internal fun Player.connectQueue(hostId: String, phone: Boolean = false): ConnectQueue? {
     if (mediaItemCount !in 1..MAX_HANDOFF_TRACKS || currentMediaItemIndex !in 0 until mediaItemCount) return null
     val timeline = currentTimeline
     val order = if (!shuffleModeEnabled) (0 until mediaItemCount).toList() else {
@@ -61,10 +77,11 @@ internal fun Player.connectQueue(hostId: String): ConnectQueue? {
     }
     val index = order.indexOf(currentMediaItemIndex)
     if (index < 0 || order.size != mediaItemCount) return null
-    val ids = order.map { connectTrackId(it, hostId) ?: return null }
+    val ids = if (phone) emptyList() else order.map { connectTrackId(it, hostId) ?: return null }
+    val phoneTracks = if (phone) order.map { connectPhoneTrack(it, hostId) ?: return null } else emptyList()
     // Send the actual listening order. A new random shuffle would change the upcoming tracks.
     return ConnectQueue(hostId, ids, index, currentPosition.coerceIn(0, 86_400_000),
-        playWhenReady && playbackState != Player.STATE_ENDED, false, repeatMode)
+        playWhenReady && playbackState != Player.STATE_ENDED, false, repeatMode, phoneTracks)
 }
 
 internal suspend fun applyIncomingQueue(
@@ -77,7 +94,7 @@ internal suspend fun applyIncomingQueue(
     val active = player()
     val itemBefore = active.currentMediaItem
     val items = resolve(queue)
-    if (items.size != queue.trackIds.size || !isCurrent() || player() !== active ||
+    if (items.size != queue.count || !isCurrent() || player() !== active ||
         active.currentMediaItem != itemBefore || SystemClock.elapsedRealtime() >= deadline) return false
     val previous = (0 until active.mediaItemCount).map(active::getMediaItemAt)
     val previousIndex = active.currentMediaItemIndex

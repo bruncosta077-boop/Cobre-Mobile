@@ -460,7 +460,7 @@ fun AccountPage(
                         Icon(Icons.Default.ExpandMore, contentDescription = null)
                     }
                     if (showConnect) Column(Modifier.padding(horizontal = 17.dp)) {
-                        ConnectHandoffPanel(repository::connectDevices, repository::sendHandoff) { label, enabled, action ->
+                        ConnectHandoffPanel(repository::connectDevices, repository::sendHandoff, repository::controlTv) { label, enabled, action ->
                             TextButton(enabled = enabled, onClick = action) { Text(label) }
                         }
                     }

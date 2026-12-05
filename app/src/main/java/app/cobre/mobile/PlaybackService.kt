@@ -306,17 +306,33 @@ class PlaybackService : MediaSessionService() {
             .setMediaButtonPreferences(mediaButtons())
             .build()
         serviceScope.launch(Dispatchers.Main) {
+            fun phoneShare() = MobileLibraryService.sharedPlayback?.takeIf {
+                it.library.origin == account.serverUrl && it.email.equals(account.savedEmail, true)
+            }
+            fun computerLibrary(): HandoffLibrary? {
+                val host = account.desktopHostId() ?: return null
+                val grant = account.desktopGrantId() ?: return null
+                val origin = access.getString("desktop_library_url", "").orEmpty().takeIf(String::isNotBlank) ?: return null
+                return HandoffLibrary(host, grant, origin)
+            }
             receiveConnectPlayback(
                 player = { player },
                 account = { if (account.hasSavedSession) account.serverUrl to account.savedEmail else null },
                 exchange = account::exchangeConnectPlayback,
-                library = {
-                    val host = account.desktopHostId()
-                    val grant = account.desktopGrantId()
-                    val origin = access.getString("desktop_library_url", "").orEmpty()
-                    if (host == null || grant == null || origin.isBlank()) null else HandoffLibrary(host, grant, origin)
+                library = select@{
+                    val share = phoneShare()
+                    val localTrack = share?.let { player.connectPhoneTrack(player.currentMediaItemIndex, it.library.id) }
+                    if (share != null && (player.mediaItemCount == 0 || localTrack in share.tracks)) return@select share.library
+                    computerLibrary() ?: share?.library
                 },
+                alternateLibrary = { if (it?.phone == true) computerLibrary() else phoneShare()?.library },
                 resolveQueue = resolve@{ library, queue ->
+                    if (library.phone) {
+                        val share = MobileLibraryService.sharedPlayback?.takeIf { it.library == library } ?: return@resolve emptyList()
+                        return@resolve queue.phoneTracks.map { id ->
+                            mobileMediaItem(share.tracks[id] ?: return@resolve emptyList(), null)
+                        }
+                    }
                     val token = account.ensureDesktopGrantToken()
                     updateGrantHeader(cobreHttpFactory)
                     val entries = desktop.loadAuthorized(library.origin, token).tracks.associateBy { it.uri.desktopStreamId() }

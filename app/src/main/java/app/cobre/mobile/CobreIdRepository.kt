@@ -257,6 +257,11 @@ class CobreIdRepository(context: Context) {
         parseConnectDevices(requestBlocking("/v1/devices", "GET", null))
     }
 
+    internal suspend fun controlTv(device: String, action: String) = withContext(Dispatchers.IO) {
+        requestBlocking("/v1/connect/command", "POST", JSONObject().put("deviceId", device).put("action", action))
+        Unit
+    }
+
     internal suspend fun sendHandoff(from: String, to: String): String = withContext(Dispatchers.IO) {
         requestBlocking("/v1/connect/handoff", "POST", JSONObject().put("from", from).put("to", to)).getString("id")
     }

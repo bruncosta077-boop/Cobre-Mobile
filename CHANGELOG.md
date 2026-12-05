@@ -1,5 +1,10 @@
 # Histórico de versões — Cobre Mobile
 
+## 0.80.0 — Controle e transferência para a TV
+
+- Abra o Cobre Connect para controlar a reprodução na TV. Ao compartilhar uma pasta com ela, transfira a fila e a posição da faixa entre os dois aparelhos.
+- Requer Cobre TV 0.42.0-rc.1 e Cobre Server 1.16.0. A transferência pela biblioteca do computador continua compatível com as versões anteriores.
+
 ## 0.79.0 — Biblioteca unificada
 
 - A biblioteca abre com as fontes reunidas. Use o ícone de fontes ao lado das abas para acessar Celular, Computador, Baixadas e Conexões.

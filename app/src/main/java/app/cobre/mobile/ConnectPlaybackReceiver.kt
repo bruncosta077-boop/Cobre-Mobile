@@ -16,6 +16,7 @@ internal suspend fun receiveConnectPlayback(
     account: () -> Pair<String, String>?,
     exchange: suspend (JSONObject) -> JSONObject,
     library: () -> HandoffLibrary?,
+    alternateLibrary: (HandoffLibrary?) -> HandoffLibrary? = { null },
     resolveQueue: suspend (HandoffLibrary, ConnectQueue) -> List<MediaItem>,
 ) {
     var commandEpoch = UUID.randomUUID().toString()
@@ -37,16 +38,20 @@ internal suspend fun receiveConnectPlayback(
         }
         val current = player()
         val approved = library()
+        val alternate = alternateLibrary(approved)?.takeUnless { it.id == approved?.id }
         if (identity == null) {
             delay(1_500)
             continue
         }
         val body = current.connectSnapshot()
             .put("commandVersion", 1).put("commandEpoch", commandEpoch)
-            .put("handoffVersion", 1)
+            .put("handoffVersion", if (approved?.phone == true) 2 else 1)
+            .put("phoneHandoffVersion", 2)
             .put("libraryId", approved?.id).put("grantId", approved?.grantId)
+            .put("extraLibraryId", alternate?.id).put("extraGrantId", alternate?.grantId)
             .put("canSendQueue", approved != null && current.mediaItemCount in 1..1000 &&
-                current.connectTrackId(current.currentMediaItemIndex, approved.id) != null)
+                (if (approved.phone) current.connectPhoneTrack(current.currentMediaItemIndex, approved.id) != null
+                else current.connectTrackId(current.currentMediaItemIndex, approved.id) != null))
             .put("handoffAck", handoffAck)
         acknowledgement?.let { (id, result) -> body.put("completedId", id).put("result", result) }
         val requestStarted = SystemClock.elapsedRealtime()
@@ -74,22 +79,28 @@ internal suspend fun receiveConnectPlayback(
         val order = response.optJSONObject("handoff")
         val action = order?.optString("phase")
         val key = order?.optString("id")?.let { "$it:$action" }
-        if (order != null && approved != null && key != lastHandoffAction && account() == identity && library() == approved) {
+        val orderHost = order?.optString("hostId").orEmpty()
+        val chosen = if (orderHost.isBlank() || approved?.id == orderHost) approved else alternate?.takeIf { it.id == orderHost }
+        fun accessValid(): Boolean {
+            val currentLibrary = library()
+            return account() == identity && (currentLibrary == chosen || alternateLibrary(currentLibrary) == chosen)
+        }
+        if (order != null && chosen != null && key != lastHandoffAction && accessValid()) {
             lastHandoffAction = key
             val active = player()
             val withinDeadline = requestStarted + order.optLong("remainingMs") - 1_500
             handoffAck = JSONObject().put("id", order.optString("id")).put("phase", action)
             if (action == "offer") {
-                handoffAck.put("queue", active.connectQueue(approved.id)?.json())
+                handoffAck.put("queue", active.connectQueue(chosen.id, chosen.phone)?.json())
             } else {
-                val queue = ConnectQueue.parse(order.optJSONObject("queue"), approved.id)
+                val queue = ConnectQueue.parse(order.optJSONObject("queue"), chosen.id, chosen.phone)
                 val applied = if (queue == null || SystemClock.elapsedRealtime() >= withinDeadline) false else try {
                     when (action) {
-                        "load" -> applyIncomingQueue(queue, player, { account() == identity && library() == approved },
-                            minOf(withinDeadline, SystemClock.elapsedRealtime() + 30_000)) { resolveQueue(approved, it) }
+                        "load" -> applyIncomingQueue(queue, player, ::accessValid,
+                            minOf(withinDeadline, SystemClock.elapsedRealtime() + 30_000)) { resolveQueue(chosen, it) }
                         "pause" -> {
-                            val actual = active.connectQueue(approved.id)
-                            if (actual == null || actual.trackIds != queue.trackIds || actual.index != queue.index) false
+                            val actual = active.connectQueue(chosen.id, chosen.phone)
+                            if (actual == null || actual.trackIds != queue.trackIds || actual.phoneTracks != queue.phoneTracks || actual.index != queue.index) false
                             else { active.pause(); true }
                         }
                         else -> false

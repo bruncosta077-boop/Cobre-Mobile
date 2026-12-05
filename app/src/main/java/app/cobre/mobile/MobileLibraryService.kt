@@ -35,6 +35,7 @@ import java.util.UUID
 import javax.net.ssl.SSLContext
 
 internal data class SharingState(val active: Boolean = false, val message: String = "")
+internal data class SharedPhonePlayback(val library: HandoffLibrary, val email: String, val tracks: Map<String, Track>)
 
 internal class MobileLibraryService : Service() {
     companion object {
@@ -46,6 +47,8 @@ internal class MobileLibraryService : Service() {
         private const val RECOVERY_MS = 120_000L
         private val current = MutableStateFlow(SharingState())
         @Volatile private var activeInstance: String? = null
+        @Volatile var sharedPlayback: SharedPhonePlayback? = null
+            private set
         val sharing = current.asStateFlow()
     }
 
@@ -117,9 +120,13 @@ internal class MobileLibraryService : Service() {
                         val announce = JSONObject().put("instance", instance).put(targetField, targetId)
                             .put("host", address.hostAddress).put("port", connection.port).put("cert", cert).put("token", token)
                         attemptedPublish = true
-                        repo.advertiseMobileLibrary(origin, email, announce)
+                        val publication = repo.advertiseMobileLibrary(origin, email, announce)
                         kotlin.coroutines.coroutineContext.ensureActive()
                         connection.authorize(token)
+                        val owner = publication.optString("id")
+                        if (activeInstance == instance && targetField == "targetId" && owner.isNotBlank()) {
+                            sharedPlayback = SharedPhonePlayback(HandoffLibrary(owner, instance, origin, phone = true), email, connection.library)
+                        }
                         deadline = SystemClock.elapsedRealtime() + RECOVERY_MS
                         nextBeat = SystemClock.elapsedRealtime() + HEARTBEAT_MS
                         show("$total para $name.")
@@ -145,7 +152,10 @@ internal class MobileLibraryService : Service() {
             peer = null
             withContext(NonCancellable) {
                 withContext(Dispatchers.Main) {
-                    if (activeInstance == instance) current.value = SharingState(message = message)
+                    if (activeInstance == instance) {
+                        sharedPlayback = null
+                        current.value = SharingState(message = message)
+                    }
                     stopSelf()
                 }
                 if (attemptedPublish) runCatching { repo.withdrawMobileLibrary(origin, email, instance) }
@@ -202,6 +212,7 @@ internal class MobileLibraryService : Service() {
         job?.cancel()
         if (activeInstance == instance) {
             activeInstance = null
+            sharedPlayback = null
             if (current.value.active) current.value = SharingState()
         }
         super.onDestroy()
