@@ -69,14 +69,15 @@ internal class MobileLibraryService : Service() {
             return START_NOT_STICKY
         }
         val name = intent.getStringExtra("name").orEmpty()
+        val target = if (intent.getStringExtra("type") == "tv") "targetId" else "desktopId"
         startForeground(NOTIFICATION_ID, notification(name), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
         activeInstance = instance
         current.value = SharingState(true, "Preparando a biblioteca…")
-        job = CoroutineScope(Dispatchers.IO).launch { share(Uri.parse(folder), desktop, name) }
+        job = CoroutineScope(Dispatchers.IO).launch { share(Uri.parse(folder), desktop, name, target) }
         return START_NOT_STICKY
     }
 
-    private suspend fun share(folder: Uri, desktop: String, name: String) {
+    private suspend fun share(folder: Uri, targetId: String, name: String, targetField: String) {
         val repo = CobreIdRepository(this)
         val origin = repo.serverUrl
         val email = repo.savedEmail
@@ -113,7 +114,7 @@ internal class MobileLibraryService : Service() {
                             token = ByteArray(32).also(random::nextBytes).toHex()
                             renewTokenAt = now + 450_000
                         }
-                        val announce = JSONObject().put("instance", instance).put("desktopId", desktop)
+                        val announce = JSONObject().put("instance", instance).put(targetField, targetId)
                             .put("host", address.hostAddress).put("port", connection.port).put("cert", cert).put("token", token)
                         attemptedPublish = true
                         repo.advertiseMobileLibrary(origin, email, announce)

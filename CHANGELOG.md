@@ -1,5 +1,11 @@
 # Histórico de versões — Cobre Mobile
 
+## 0.78.0 — Compartilhar a biblioteca com a TV
+
+- Em **Conexões → Compartilhar biblioteca**, escolha um computador ou uma TV vinculados à sua conta Cobre ID.
+- O celular lembra o último aparelho escolhido e conserva a reconexão automática durante o compartilhamento.
+- Para usar a TV como destino, atualize para o Cobre Server 1.15.0 e o Cobre TV 0.39.0-rc.1.
+
 ## 0.77.0 — Reconexão da biblioteca compartilhada
 
 - O Mobile lembra a pasta e o computador escolhidos. Use **Compartilhar novamente** em Conexões.

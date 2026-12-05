@@ -144,6 +144,9 @@ class CobreIdRepository(context: Context) {
         try {
             requestBlocking("/v1/mobile-library", "PUT", data, requestOrigin = origin)
         } catch (error: CobreIdException) {
+            if (data.has("targetId") && error.statusCode in listOf(403, 404)) {
+                throw CobreIdException("Confira se a TV está vinculada e use o Cobre Server 1.15.0 ou superior.", error.statusCode)
+            }
             if (error.statusCode == 404) throw CobreIdException("Atualize o Cobre Server para usar a biblioteca do celular.", 404)
             throw error
         }

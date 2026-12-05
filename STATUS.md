@@ -1,5 +1,9 @@
 # Cobre Mobile — status
 
+## 0.78.0 — Biblioteca do celular na TV
+
+- A seleção de destino mostra computadores e TVs vinculados à mesma conta Cobre ID. O Mobile conserva a escolha após reiniciar e limita o acesso ao aparelho selecionado.
+
 ## 0.77.0 — Reconexão da biblioteca compartilhada
 
 - O celular guarda a última pasta e o Desktop autorizado nesta conta. É preciso tocar em Compartilhar novamente para iniciar uma sessão.

@@ -33,7 +33,7 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
-private data class ShareSelection(val folder: Uri, val desktopId: String, val desktopName: String)
+private data class ShareSelection(val folder: Uri, val desktopId: String, val desktopName: String, val type: String)
 
 private fun savedSelection(context: Context, repository: CobreIdRepository): ShareSelection? = runCatching {
     val prefs = context.getSharedPreferences("cobre-mobile-library-share", Context.MODE_PRIVATE)
@@ -41,7 +41,7 @@ private fun savedSelection(context: Context, repository: CobreIdRepository): Sha
     if (saved.getString("server") != repository.serverUrl || !saved.getString("email").equals(repository.savedEmail, true)) return null
     val folder = Uri.parse(saved.getString("folder"))
     if (context.contentResolver.persistedUriPermissions.none { it.uri == folder && it.isReadPermission }) return null
-    ShareSelection(folder, saved.getString("desktopId"), saved.getString("desktopName"))
+    ShareSelection(folder, saved.getString("desktopId"), saved.getString("desktopName"), saved.optString("type", "desktop"))
 }.getOrNull()
 
 @Composable
@@ -51,7 +51,7 @@ internal fun ShareLibraryCard(repository: CobreIdRepository) {
     val state by MobileLibraryService.sharing.collectAsState()
     var selection by remember(repository.serverUrl, repository.savedEmail) { mutableStateOf(savedSelection(context, repository)) }
     var folder by remember { mutableStateOf<Uri?>(null) }
-    var desktops by remember { mutableStateOf<List<CobreDevice>>(emptyList()) }
+    var receivers by remember { mutableStateOf<List<CobreDevice>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
@@ -59,10 +59,12 @@ internal fun ShareLibraryCard(repository: CobreIdRepository) {
         error = ""
         val intent = Intent(context, MobileLibraryService::class.java)
             .putExtra("folder", target.folder.toString()).putExtra("desktop", target.desktopId).putExtra("name", target.desktopName)
+            .putExtra("type", target.type)
         runCatching { ContextCompat.startForegroundService(context, intent) }
             .onSuccess {
                 val saved = JSONObject().put("server", repository.serverUrl).put("email", repository.savedEmail)
                     .put("folder", target.folder.toString()).put("desktopId", target.desktopId).put("desktopName", target.desktopName)
+                    .put("type", target.type)
                 context.getSharedPreferences("cobre-mobile-library-share", Context.MODE_PRIVATE)
                     .edit().putString("selection", saved.toString()).apply()
                 selection = target
@@ -85,13 +87,13 @@ internal fun ShareLibraryCard(repository: CobreIdRepository) {
                 else {
                     loading = true
                     scope.launch {
-                        runCatching { repository.loadDevices().filter { it.type == "desktop" } }.onSuccess { found ->
-                            if (found.isEmpty()) error = "Entre no Cobre ID pelo computador primeiro."
+                        runCatching { repository.loadDevices().filter { it.type == "desktop" || it.type == "tv" } }.onSuccess { found ->
+                            if (found.isEmpty()) error = "Vincule um computador ou uma TV à sua conta Cobre ID."
                             else {
-                                desktops = found
+                                receivers = found
                                 folder = result
                             }
-                        }.onFailure { error = it.message.orEmpty().ifBlank { "Não foi possível consultar os computadores." } }
+                        }.onFailure { error = it.message.orEmpty().ifBlank { "Não foi possível consultar os aparelhos." } }
                         loading = false
                     }
                 }
@@ -104,7 +106,7 @@ internal fun ShareLibraryCard(repository: CobreIdRepository) {
             Text("Compartilhar biblioteca", style = MaterialTheme.typography.titleMedium)
             Text(
                 if (state.active) state.message else if (saved != null) "${folderName(saved.folder)} · ${saved.desktopName}"
-                else "Toque suas músicas no Cobre Desktop pelo Wi-Fi.",
+                else "Toque suas músicas no computador ou na TV pelo Wi-Fi.",
                 style = MaterialTheme.typography.bodyMedium,
             )
             if (!state.active && (error.isNotEmpty() || state.message.isNotEmpty())) {
@@ -120,14 +122,14 @@ internal fun ShareLibraryCard(repository: CobreIdRepository) {
             ) {
                 Text(when {
                     state.active -> "Parar compartilhamento"
-                    loading -> "Buscando computadores…"
+                    loading -> "Buscando aparelhos…"
                     saved != null -> "Compartilhar novamente"
                     else -> "Escolher pasta"
                 })
             }
             if (!state.active && saved != null) {
                 TextButton(enabled = !loading, onClick = { error = ""; picker.launch(saved.folder) }) {
-                    Text("Alterar pasta ou computador")
+                    Text("Alterar pasta ou aparelho")
                 }
             }
         }
@@ -135,15 +137,15 @@ internal fun ShareLibraryCard(repository: CobreIdRepository) {
     val chosen = folder ?: return
     AlertDialog(
         onDismissRequest = { folder = null },
-        title = { Text("Compartilhar com qual computador?") },
+        title = { Text("Compartilhar com qual aparelho?") },
         text = {
             Column {
                 Text(folderName(chosen))
-                desktops.forEach { desktop ->
+                receivers.forEach { device ->
                     TextButton(onClick = {
                         folder = null
-                        startSharing(ShareSelection(chosen, desktop.id, desktop.name))
-                    }) { Text(desktop.name) }
+                        startSharing(ShareSelection(chosen, device.id, device.name, device.type))
+                    }) { Text("${device.name} · ${if (device.type == "tv") "TV" else "Computador"}") }
                 }
             }
         },
