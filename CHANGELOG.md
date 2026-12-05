@@ -1,5 +1,10 @@
 # Histórico de versões — Cobre Mobile
 
+## 0.76.1 — Encerramento do compartilhamento
+
+- Ao tocar em **Parar**, o celular fecha a transmissão e retira o catálogo em Conexões no Desktop imediatamente.
+- O compartilhamento foi testado no Android emulado com a tela apagada, incluindo reprodução e avanço dentro de um WAV no Desktop.
+
 ## 0.76.0 — Biblioteca do celular no computador
 
 - Escolha uma pasta em **Conexões → Compartilhar biblioteca** e autorize um computador da sua conta. Ele lê as músicas direto do celular pelo Wi-Fi.

@@ -76,7 +76,7 @@ internal class MobileLibraryService : Service() {
         val repo = CobreIdRepository(this)
         val origin = repo.serverUrl
         val email = repo.savedEmail
-        var published = false
+        var attemptedPublish = false
         var message = ""
         try {
             val address = wifiAddress() ?: error("Conecte este celular ao Wi-Fi para compartilhar a biblioteca.")
@@ -94,10 +94,10 @@ internal class MobileLibraryService : Service() {
                 while (kotlin.coroutines.coroutineContext.isActive) {
                     check(wifiAddress() == address) { "A rede Wi-Fi mudou. Ative o compartilhamento novamente." }
                     if (beats % 30 == 0 && beats != 0) token = ByteArray(32).also(random::nextBytes).toHex()
+                    attemptedPublish = true
                     repo.advertiseMobileLibrary(origin, email, announce.put("token", token))
                     if (!kotlin.coroutines.coroutineContext.isActive) break
                     connection.authorize(token)
-                    published = true
                     val total = if (tracks.size == 1) "1 faixa disponível" else "${tracks.size} faixas disponíveis"
                     if (activeInstance == instance) current.value = SharingState(true, "$total para $name.")
                     beats++
@@ -110,12 +110,12 @@ internal class MobileLibraryService : Service() {
             message = failure.message ?: "Não foi possível compartilhar esta biblioteca."
         } finally {
             peer = null
-            withContext(NonCancellable + Dispatchers.Main) {
-                if (activeInstance == instance) current.value = SharingState(message = message)
-                stopSelf()
-            }
-            if (published) withContext(NonCancellable + Dispatchers.IO) {
-                runCatching { repo.withdrawMobileLibrary(origin, email, instance) }
+            withContext(NonCancellable) {
+                withContext(Dispatchers.Main) {
+                    if (activeInstance == instance) current.value = SharingState(message = message)
+                    stopSelf()
+                }
+                if (attemptedPublish) runCatching { repo.withdrawMobileLibrary(origin, email, instance) }
             }
         }
     }

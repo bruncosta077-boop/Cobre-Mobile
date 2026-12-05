@@ -1,5 +1,9 @@
 # Cobre Mobile — status
 
+## 0.76.1 — Encerramento do compartilhamento
+
+- O teste de ponta a ponta confirmou que Parar remove a fonte no Desktop imediatamente, depois de tocar e avançar em um WAV com a tela Android apagada.
+
 ## 0.76.0 — Biblioteca compartilhada pelo celular
 
 - Compartilhamento manual por pasta e por computador autorizado na mesma conta Cobre ID. O celular mantém o serviço ativo com notificação e botão para parar.
