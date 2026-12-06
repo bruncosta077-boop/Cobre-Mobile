@@ -358,7 +358,8 @@ fun AccountPage(
                             Text(
                                 when {
                                     desktopStatus.startsWith("Computador conectado") -> "$desktopTrackCount faixas disponíveis · ${if (DesktopEndpoint.isTailscaleOrigin(desktopOrigin)) "VPN" else "rede local"}"
-                                    desktopStatus.startsWith("Conectando") -> "Conectando à rede local…"
+                                    desktopStatus.startsWith("Conectando") -> if (DesktopEndpoint.isTailscaleOrigin(desktopOrigin))
+                                        "Verificando a biblioteca pela VPN…" else "Verificando a biblioteca na rede local…"
                                     desktopStatus.isNotBlank() -> desktopStatus
                                     repository.desktopGrantId() != null -> "Autorização salva · aguardando conexão local"
                                     else -> "Conecte o Desktop ou a TV pelo QR"

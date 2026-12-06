@@ -1,5 +1,7 @@
 package app.cobre.mobile
 
+import android.net.ConnectivityManager
+
 import android.net.Uri
 import android.os.SystemClock
 import android.content.SharedPreferences
@@ -273,6 +275,15 @@ class PlaybackService : MediaSessionService() {
                     account.desktopHostId() == host && account.desktopGrantId() == grant &&
                     access.getString("desktop_library_url", "").orEmpty() == origin
                 retryPlaybackJob = serviceScope.launch(Dispatchers.Main) {
+                    val connection = getSystemService(ConnectivityManager::class.java)
+                    if (failure == PlaybackFailure.Network && connection?.activeNetwork == null && connection != null) {
+                        val deadline = SystemClock.elapsedRealtime() + 90_000L
+                        while (connection.activeNetwork == null && SystemClock.elapsedRealtime() < deadline) {
+                            delay(500)
+                            if (!isCurrent()) return@launch
+                        }
+                        if (connection.activeNetwork == null) return@launch
+                    }
                     while (true) {
                         delay(recoveryDelay(failure, retries++) ?: return@launch)
                         if (!isCurrent()) return@launch

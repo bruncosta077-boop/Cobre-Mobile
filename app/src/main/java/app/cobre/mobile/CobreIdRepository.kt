@@ -200,6 +200,23 @@ class CobreIdRepository(context: Context) {
         DesktopAccessStatus.Approved(grantId, token, tokenExpiresAt, consentExpiresAt)
     }
 
+    internal suspend fun awaitDesktopAccess(hostId: String, request: DesktopAccessRequest, onWaiting: (Boolean) -> Unit) {
+        val deadline = android.os.SystemClock.elapsedRealtime() + request.expiresInSeconds * 1_000L
+        while (android.os.SystemClock.elapsedRealtime() < deadline) {
+            kotlinx.coroutines.delay(2_000L)
+            try {
+                when (pollDesktopAccess(hostId, request.requestId)) {
+                    is DesktopAccessStatus.Approved -> return
+                    DesktopAccessStatus.Pending -> onWaiting(false)
+                }
+            } catch (failure: CobreIdException) {
+                if (failure.statusCode != 0 && (failure.statusCode ?: -1) !in 500..599) throw failure
+                onWaiting(true)
+            }
+        }
+        throw CobreIdException("O pedido expirou. Gere um novo pedido de acesso.")
+    }
+
     suspend fun refreshDesktopGrant(): DesktopAccessStatus.Approved = withContext(Dispatchers.IO) {
         val host = secretPrefs.getString("desktop_host_id", null) ?: throw CobreIdException("Solicite novamente o acesso ao computador.")
         val grant = secretPrefs.getString("desktop_grant_id", null) ?: throw CobreIdException("Solicite novamente o acesso ao computador.")
@@ -453,7 +470,8 @@ class CobreIdRepository(context: Context) {
                 is UnknownHostException -> "Não encontrei o endereço do Cobre Server em $base. Confira o endereço nas configurações de conexão."
                 else -> error.message?.takeIf(String::isNotBlank) ?: "Não foi possível alcançar o Cobre Server."
             }
-            throw CobreIdException(message)
+            val interrupted = error is java.io.IOException && error !is javax.net.ssl.SSLException
+            throw CobreIdException(message, if (interrupted) 0 else null)
         } finally {
             connection.disconnect()
         }

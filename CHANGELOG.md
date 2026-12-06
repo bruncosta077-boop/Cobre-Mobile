@@ -1,5 +1,11 @@
 # Histórico de versões — Cobre Mobile
 
+## 0.81.0 — Conexão e continuidade
+
+- Ao aprovar um pareamento do Desktop, o Mobile volta a consultar o mesmo pedido após uma falha temporária, até o prazo do pedido.
+- Quando o Wi-Fi cai durante uma faixa do Desktop, o player aguarda a rede antes de retomar da posição atual com a fila preservada.
+- Conexões distingue a verificação da biblioteca pela rede local ou pela VPN.
+
 ## 0.80.0 — Controle e transferência para a TV
 
 - Abra o Cobre Connect para controlar a reprodução na TV. Ao compartilhar uma pasta com ela, transfira a fila e a posição da faixa entre os dois aparelhos.

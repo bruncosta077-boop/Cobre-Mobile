@@ -787,16 +787,11 @@ class MainActivity:ComponentActivity(){
                                             }else{
                                                 val pairing=parseDesktopPairingQr(raw)
                                                 val request=accountRepo.requestDesktopAccess(pairing.hostId)
-                                                var approved:DesktopAccessStatus.Approved?=null
-                                                val deadline=SystemClock.elapsedRealtime()+request.expiresInSeconds*1_000L
-                                                while(SystemClock.elapsedRealtime()<deadline){
-                                                    delay(2_000)
-                                                    when(val result=accountRepo.pollDesktopAccess(pairing.hostId,request.requestId)){
-                                                        DesktopAccessStatus.Pending->account=account.copy(busy=true,message="No Desktop: Configurações → Conta Cobre → Permitir. Pedido válido por até ${request.expiresInSeconds/60} min.",error=false)
-                                                        is DesktopAccessStatus.Approved->{approved=result;break}
-                                                    }
+                                                accountRepo.awaitDesktopAccess(pairing.hostId, request) { reconnecting ->
+                                                    val message = if (reconnecting) "Aguardando a rede para concluir o pareamento…"
+                                                        else "Abra Conta Cobre no Desktop e aprove o pedido."
+                                                    account = account.copy(busy = true, message = message, error = false)
                                                 }
-                                                approved?:throw CobreIdException("O pedido expirou. Aprove no Desktop dentro do prazo e leia o QR novamente.")
                                                 ScannedCobrePairing(desktop=pairing)
                                             }
                                         }.onSuccess { pairing ->
@@ -818,16 +813,11 @@ class MainActivity:ComponentActivity(){
                             account=account.copy(busy=true,message="Solicitando acesso a ${desktop.name}…",error=false)
                             runCatching {
                                 val request=accountRepo.requestDesktopAccess(desktop.hostId)
-                                var approved:DesktopAccessStatus.Approved?=null
-                                val deadline=SystemClock.elapsedRealtime()+request.expiresInSeconds*1_000L
-                                while(SystemClock.elapsedRealtime()<deadline){
-                                    delay(2_000)
-                                    when(val result=accountRepo.pollDesktopAccess(desktop.hostId,request.requestId)){
-                                        DesktopAccessStatus.Pending->account=account.copy(busy=true,message="No Desktop: abra Conta Cobre e aprove o pedido desta rede.",error=false)
-                                        is DesktopAccessStatus.Approved->{approved=result;break}
-                                    }
+                                accountRepo.awaitDesktopAccess(desktop.hostId, request) { reconnecting ->
+                                    val message = if (reconnecting) "Aguardando a rede para concluir o pareamento…"
+                                        else "Abra Conta Cobre no Desktop e aprove o pedido."
+                                    account = account.copy(busy = true, message = message, error = false)
                                 }
-                                approved?:throw CobreIdException("O pedido expirou. Tente encontrar o computador novamente.")
                             }.onSuccess {
                                 settings.saveDesktopUrl(desktop.origin);settings.requireSecureDesktopAccess();desktopRefreshKey++;desktopAuthorizationRevision++
                                 account=account.copy(busy=false,message="${desktop.name} pareado. A biblioteca está conectando.",error=false)
