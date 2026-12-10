@@ -42,4 +42,4 @@ O APK de depuração não substitui uma release assinada. Os fluxos de distribui
 
 ## Licença
 
-O código é proprietário e publicado para inspeção. Consulte [LICENSE](LICENSE); componentes de terceiros mantêm suas próprias licenças.
+O código é proprietário e publicado para inspeção. Consulte [LICENSE](LICENSE) e o [inventário de licenças de terceiros](THIRD-PARTY-LICENSES.md); componentes mantêm os termos de seus autores.
