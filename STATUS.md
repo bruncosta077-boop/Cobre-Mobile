@@ -1,11 +1,12 @@
 # Cobre Mobile — status
 
-Atualizado em 2026-12-10. A release pública mais recente é [0.81.0](https://github.com/bruncosta077-boop/Cobre-Mobile/releases/tag/mobile-v0.81.0). Consulte CHANGELOG.md para as notas detalhadas.
+Atualizado em 2026-12-10. A release pública mais recente é [0.82.0](https://github.com/bruncosta077-boop/Cobre-Mobile/releases/tag/mobile-v0.82.0). Consulte CHANGELOG.md para as notas detalhadas.
 
 ## Estado atual
 
-- APK e AAB da versão 0.81.0 estão publicados.
-- A versão recente aprimora a continuidade do pedido de pareamento e a retomada da biblioteca do Desktop após falha temporária de Wi-Fi.
+- APK e AAB assinados da versão 0.82.0 estão publicados em [mobile-v0.82.0](https://github.com/bruncosta077-boop/Cobre-Mobile/releases/tag/mobile-v0.82.0).
+- A busca de letras classifica resultados por título, artista, álbum e duração; erros transitórios e HTTP 429 não ficam armazenados como “sem letra”.
+- CI passou nos testes unitários, construiu os quatro pacotes de codecs e verificou as assinaturas do APK e AAB.
 - Conexões diferencia a disponibilidade local e VPN; a transferência de biblioteca para a TV usa Cobre ID.
 - O áudio passa diretamente entre a fonte e o player; o Server coordena conta e autorização.
 - O app verifica atualizações e apresenta as notas antes de solicitar ao Android a instalação do APK.

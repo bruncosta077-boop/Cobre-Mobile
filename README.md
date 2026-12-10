@@ -4,7 +4,7 @@
 
   <h1>Cobre Mobile</h1>
   <p>Player Android do ecossistema Cobre</p>
-  <p><strong>Versão atual: 0.81.0</strong></p>
+  <p><strong>Versão atual: 0.82.0</strong></p>
 </div>
 
 Desenvolvimento principal: Bruno C S Moraes · Contribuição ao projeto: [@dilucas00](https://github.com/dilucas00).
