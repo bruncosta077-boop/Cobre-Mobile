@@ -1,11 +1,13 @@
 package app.cobre.mobile
 
 import android.content.Context
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -23,7 +25,7 @@ class LyricsRepository(context: Context) {
 
     suspend fun load(track: Track): TrackLyrics? = withContext(Dispatchers.IO) {
         readSiblingLyrics(track)?.let { return@withContext parse(it, "Arquivo local") }
-        val key = digest("${norm(track.artist)}|${norm(track.title)}|${norm(track.album)}")
+        val key = digest("lrclib-v2|${norm(track.artist)}|${norm(track.title)}|${norm(track.album)}|${track.durationMs / 1_000}")
         val cached = prefs.getString(key, null)?.let { runCatching { JSONObject(it) }.getOrNull() }
         val cacheTtl = if (cached?.optBoolean("missing") == true) NEGATIVE_CACHE_TTL_MS else CACHE_TTL_MS
         if (cached != null && System.currentTimeMillis() - cached.optLong("time") < cacheTtl) {
@@ -31,7 +33,14 @@ class LyricsRepository(context: Context) {
             return@withContext parse(cached.optString("lyrics"), cached.optString("source", "LRCLIB"))
         }
 
-        val result = runCatching { fetch(track) }.getOrNull()
+        // Do not turn a timeout, 429, or server error into a cached "no lyrics".
+        val result = try {
+            fetch(track)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return@withContext null
+        }
         val record = JSONObject().put("time", System.currentTimeMillis())
         if (result == null) {
             record.put("missing", true)
@@ -58,55 +67,93 @@ class LyricsRepository(context: Context) {
 
     private fun fetch(track: Track): Pair<String, Boolean>? {
         if (track.title.isBlank() || track.artist.isBlank()) return null
+        val deadline = System.currentTimeMillis() + LOOKUP_BUDGET_MS
         val params = linkedMapOf("artist_name" to track.artist, "track_name" to track.title)
         if (track.album.isNotBlank()) params["album_name"] = track.album
         if (track.durationMs > 0) params["duration"] = ((track.durationMs + 500) / 1_000).toString()
-        val direct = requestJson("https://lrclib.net/api/get?${query(params)}") as? JSONObject
-        bestLyrics(direct)?.let { return it }
+        val direct = requestJson("https://lrclib.net/api/get?${query(params)}", deadline) as? JSONObject
+        selectLyricsRecord(listOfNotNull(direct), track)?.let { return bestLyrics(it) }
 
-        val results = requestJson("https://lrclib.net/api/search?${query(mapOf("artist_name" to track.artist, "track_name" to track.title))}") as? JSONArray ?: return null
-        val matching = (0 until results.length()).mapNotNull { results.optJSONObject(it) }
-            .filter { norm(it.optString("trackName")) == norm(track.title) && norm(it.optString("artistName")) == norm(track.artist) }
-            .minByOrNull { candidate ->
-                val duration = candidate.optDouble("duration", -1.0)
-                if (track.durationMs > 0 && duration >= 0) kotlin.math.abs(duration - track.durationMs / 1_000.0) else 0.0
-            }
-        return bestLyrics(matching)
+        val structured = requestJson("https://lrclib.net/api/search?${query(mapOf(
+            "artist_name" to track.artist, "track_name" to track.title, "album_name" to track.album
+        ))}", deadline) as? JSONArray
+        structured?.let { selectLyricsRecord((0 until it.length()).mapNotNull(it::optJSONObject), track)?.let { chosen -> return bestLyrics(chosen) } }
+
+        val broad = requestJson("https://lrclib.net/api/search?${query(mapOf(
+            "q" to listOf(track.title, track.artist, track.album).filter(String::isNotBlank).joinToString(" ")
+        ))}", deadline) as? JSONArray ?: return null
+        val chosen = selectLyricsRecord((0 until broad.length()).mapNotNull(broad::optJSONObject), track) ?: return null
+        return bestLyrics(chosen)
     }
 
-    private fun bestLyrics(json: JSONObject?): Pair<String, Boolean>? {
-        if (json == null) return null
+    private fun bestLyrics(json: JSONObject): Pair<String, Boolean>? {
         if (json.optBoolean("instrumental")) return "[Instrumental]" to true
         val text = json.optString("syncedLyrics").takeIf(String::isNotBlank)
             ?: json.optString("plainLyrics").takeIf(String::isNotBlank)
         return text?.let { it to false }
     }
 
-    private fun requestJson(address: String): Any? {
-        val connection = (URL(address).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 6_000
-            readTimeout = 10_000
-            requestMethod = "GET"
-            setRequestProperty("Accept", "application/json")
-            setRequestProperty("User-Agent", "CobreMobile/0.20 (https://github.com/bruncosta077-boop/Cobre-Mobile)")
-        }
-        return try {
-            if (connection.responseCode != HttpURLConnection.HTTP_OK) return null
-            val body = connection.inputStream.use { input ->
-                val out = java.io.ByteArrayOutputStream()
-                val buffer = ByteArray(8_192)
-                var total = 0
-                while (true) {
-                    val count = input.read(buffer)
-                    if (count < 0) break
-                    total += count
-                    if (total > MAX_RESPONSE_BYTES) return null
-                    out.write(buffer, 0, count)
-                }
-                out.toString(Charsets.UTF_8.name())
+    private fun requestJson(address: String, deadline: Long): Any? {
+        repeat(2) { attempt ->
+            val remaining = deadline - System.currentTimeMillis()
+            if (remaining <= 0) throw IOException("Busca LRCLIB excedeu o tempo limite")
+            val connection = (URL(address).openConnection() as HttpURLConnection).apply {
+                connectTimeout = minOf(6_000L, remaining).toInt()
+                readTimeout = minOf(10_000L, remaining).toInt()
+                requestMethod = "GET"
+                instanceFollowRedirects = false
+                setRequestProperty("Accept", "application/json")
+                setRequestProperty("User-Agent", "CobreMobile/${BuildConfig.VERSION_NAME} (https://github.com/bruncosta077-boop/Cobre-Mobile)")
             }
-            if (body.trimStart().startsWith("[")) JSONArray(body) else JSONObject(body)
-        } finally { connection.disconnect() }
+            try {
+                val code = connection.responseCode
+                if (code == 429 && attempt == 0) {
+                    val retrySeconds = connection.getHeaderField("Retry-After")?.toLongOrNull()?.coerceIn(1, 3) ?: 1L
+                    Thread.sleep(minOf(retrySeconds * 1_000, (deadline - System.currentTimeMillis()).coerceAtLeast(0)))
+                    return@repeat
+                }
+                if (code == HttpURLConnection.HTTP_NOT_FOUND) return null
+                if (code != HttpURLConnection.HTTP_OK) throw IOException("LRCLIB HTTP $code")
+                val body = connection.inputStream.use { input ->
+                    val out = java.io.ByteArrayOutputStream()
+                    val buffer = ByteArray(8_192)
+                    var total = 0
+                    while (true) {
+                        val remaining = deadline - System.currentTimeMillis()
+                        if (remaining <= 0) throw IOException("Busca LRCLIB excedeu o tempo limite")
+                        connection.readTimeout = minOf(10_000L, remaining).toInt()
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        if (total > MAX_RESPONSE_BYTES) throw IOException("Resposta LRCLIB excede o limite")
+                        out.write(buffer, 0, count)
+                    }
+                    out.toString(Charsets.UTF_8.name())
+                }
+                return if (body.trimStart().startsWith("[")) JSONArray(body) else JSONObject(body)
+            } finally { connection.disconnect() }
+        }
+        throw IOException("LRCLIB continua limitando a busca")
+    }
+
+    private fun selectLyricsRecord(records: List<JSONObject>, track: Track): JSONObject? {
+        val expectedDuration = track.durationMs / 1_000.0
+        return records.asSequence().take(20).mapNotNull { record ->
+            if (!record.optBoolean("instrumental") && record.optString("syncedLyrics").isBlank() && record.optString("plainLyrics").isBlank()) return@mapNotNull null
+            val title = tokenSimilarity(track.title, record.optString("trackName"))
+            val artist = tokenSimilarity(track.artist, record.optString("artistName"))
+            if (title < .55 || artist < .40) return@mapNotNull null
+            var score = title * .58 + artist * .34
+            if (track.album.isNotBlank() && record.optString("albumName").isNotBlank()) score += tokenSimilarity(track.album, record.optString("albumName")) * .08
+            else if (track.album.isNotBlank()) score += .04
+            val duration = record.optDouble("duration", -1.0)
+            if (expectedDuration > 0 && duration > 0) {
+                val difference = kotlin.math.abs(duration - expectedDuration)
+                score += when { difference <= 3 -> .04; difference <= 12 -> .02; difference > 45 -> -.08; else -> 0.0 }
+            }
+            if (record.optString("syncedLyrics").isNotBlank()) score += .005
+            record to score.coerceIn(0.0, 1.0)
+        }.filter { it.second >= .72 }.maxByOrNull { it.second }?.first
     }
 
     private fun parse(text: String, source: String): TrackLyrics? {
@@ -138,8 +185,20 @@ class LyricsRepository(context: Context) {
         "${URLEncoder.encode(it.key, Charsets.UTF_8.name())}=${URLEncoder.encode(it.value, Charsets.UTF_8.name())}"
     }
 
-    private fun norm(value: String) = Normalizer.normalize(value.trim().lowercase(), Normalizer.Form.NFD)
-        .replace(Regex("\\p{Mn}+"), "").replace(Regex("[^a-z0-9]+"), "")
+    private fun normalizedTokens(value: String): List<String> = Normalizer.normalize(value.trim().lowercase(), Normalizer.Form.NFKD)
+        .replace(Regex("\\p{Mn}+"), "")
+        .replace(Regex("\\s*[\\[(][^\\])]*(?:remaster(?:ed)?|radio edit|single version|album version|deluxe edition)[^\\])]*[\\])]", RegexOption.IGNORE_CASE), " ")
+        .replace(Regex("\\b(feat(?:uring)?|ft)\\.?\\s+.*$", RegexOption.IGNORE_CASE), " ")
+        .split(Regex("[^\\p{L}\\p{N}]+")).filter(String::isNotBlank)
+
+    private fun norm(value: String) = normalizedTokens(value).joinToString(" ")
+
+    private fun tokenSimilarity(left: String, right: String): Double {
+        val a = normalizedTokens(left).toSet()
+        val b = normalizedTokens(right).toSet()
+        if (a.isEmpty() || b.isEmpty()) return 0.0
+        return 2.0 * a.intersect(b).size / (a.size + b.size)
+    }
 
     private fun digest(value: String) = MessageDigest.getInstance("SHA-256").digest(value.toByteArray())
         .joinToString("") { "%02x".format(it) }
@@ -149,5 +208,7 @@ class LyricsRepository(context: Context) {
         const val NEGATIVE_CACHE_TTL_MS = 30 * 60 * 1_000L
         const val MAX_RESPONSE_BYTES = 1_000_000
         const val MAX_LOCAL_LYRICS_BYTES = 512_000L
+        const val LOOKUP_BUDGET_MS = 24_000L
     }
 }
+
