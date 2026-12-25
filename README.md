@@ -17,6 +17,17 @@ Desenvolvimento principal: Bruno C S Moraes · Contribuição ao projeto: [@dilu
 
 O Mobile reproduz bibliotecas do celular e do Desktop, mantém fila e favoritos, oferece cache e reprodução offline, letras, modo vinil e conexão com Desktop, Server e TV.
 
+Requer Android 10 ou posterior.
+
+## Ecossistema Cobre
+
+| Aplicativo | Papel |
+| --- | --- |
+| [Cobre Desktop](https://github.com/bruncosta077-boop/Cobre) | Biblioteca e reprodução no Windows; compartilha o áudio com aparelhos autorizados. |
+| [Cobre Server](https://github.com/bruncosta077-boop/Cobre-Server) | Conta Cobre ID, autorização, presença e Connect. Não armazena nem retransmite áudio. |
+| **Cobre Mobile** (este repositório) | Player Android para as músicas do celular e do Desktop. |
+| [Cobre TV](https://github.com/bruncosta077-boop/Cobre-TV) | Player para Android TV e Google TV. |
+
 ## Conectar ao Desktop
 
 1. Entre na mesma conta Cobre ID no Desktop e no Mobile.
@@ -32,11 +43,16 @@ O aplicativo verifica versões ao abrir e em **Configurações → Aplicativo**.
 
 ## Compilar
 
-Requer JDK 17 e Android SDK. Para gerar um APK de depuração:
+Requer JDK 17 e Android SDK 36. Para testar e gerar um APK de depuração:
 
 ```powershell
-.gradlew.bat :app:assembleDirectDebug
+.\gradlew.bat :app:testDirectDebugUnitTest
+.\gradlew.bat :app:assembleDirectDebug
 ```
+
+No Linux e no macOS, use `./gradlew`. O APK sai em `app/build/outputs/apk/direct/debug/`.
+
+Esse build não inclui o conversor de formatos como ALAC, APE e DSD (`libcobrecodec.so`). No CI ele é compilado por `scripts/build-android-audio.sh`, que exige Linux e o Android NDK (`ANDROID_NDK_HOME`).
 
 O APK de depuração não substitui uma release assinada. Os fluxos de distribuição e as variantes Play/direct estão definidos nos workflows do GitHub Actions.
 
