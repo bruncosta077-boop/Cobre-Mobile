@@ -266,10 +266,22 @@ class DeviceTest {
         return device
     }
 
+    /** O texto nem sempre recebe o toque: sobe até quem recebe. */
+    private fun tap(node: androidx.test.uiautomator.UiObject2) {
+        var target: androidx.test.uiautomator.UiObject2? = node
+        while (target != null && !target.isClickable) target = target.parent
+        (target ?: node).click()
+    }
+
     private fun picture(device: UiDevice, name: String) {
         Thread.sleep(1_200)
         val folder = File(context.getExternalFilesDir(null), "telas").apply { mkdirs() }
         device.takeScreenshot(File(folder, "$name.png"), .5f, 80)
+        // Um resumo em texto da tela também sai no registro do teste.
+        val texts = device.findObjects(By.pkg(context.packageName)).mapNotNull { node ->
+            runCatching { (node.text ?: node.contentDescription)?.takeIf(String::isNotBlank)?.let { "$it@${node.visibleBounds.toShortString()}" } }.getOrNull()
+        }
+        texts.chunked(12).forEach { say("$name: " + it.joinToString(" | ")) }
     }
 
     @Test fun telasAbrem() {
@@ -277,17 +289,19 @@ class DeviceTest {
         val device = openApp()
         assertNotNull("álbum na tela", device.wait(Until.findObject(By.textContains("Disco Órgão")), 25_000))
         picture(device, "1-biblioteca")
-        device.findObject(By.textContains("Disco Órgão")).click()
+        tap(device.findObject(By.textContains("Disco Órgão")))
         val song = device.wait(Until.findObject(By.text("Árvore")), 10_000)
         assertNotNull("faixa na tela", song)
         picture(device, "2-album")
-        song.click()
+        tap(song)
         until("tocar pela tela", 20) { PlaybackService.isRunning() }
         picture(device, "3-tocando")
         device.pressBack(); device.pressBack()
-        device.wait(Until.findObject(By.desc("Coleção")) , 3_000)?.click() ?: device.findObject(By.textContains("Coleç"))?.click()
+        (device.wait(Until.findObject(By.descContains("Coleç")), 3_000) ?: device.findObject(By.textContains("Coleç")))?.let(::tap)
         picture(device, "4-colecao")
-        device.findObject(By.textContains("Estrada"))?.click()
+        val list = device.wait(Until.findObject(By.text("Estrada")), 5_000)
+        assertNotNull("playlist na tela", list)
+        tap(list)
         picture(device, "5-playlist")
         assertTrue("o app fechou", device.hasObject(By.pkg(context.packageName).depth(0)))
         assertNull("mensagem de erro", device.findObject(By.textContains("parou de funcionar")))
