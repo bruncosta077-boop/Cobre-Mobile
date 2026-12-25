@@ -346,7 +346,19 @@ class DeviceTest {
         assertNotNull("playlist na tela", list)
         tap(list!!)
         picture(device, "5-playlist")
-        assertNotNull("faixas da playlist", device.findObject(By.descContains("Ações de")))
+        val row = device.wait(Until.findObject(By.desc("Ações de Árvore")), 3_000)
+        if (row == null) { // diferencia “não abriu” de “abriu fora da tela”
+            device.swipe(device.displayWidth / 2, device.displayHeight * 2 / 3, device.displayWidth / 2, device.displayHeight / 3, 30)
+            picture(device, "5b-playlist-rolada")
+        }
+        val action = row ?: device.wait(Until.findObject(By.desc("Ações de Árvore")), 3_000)
+        assertNotNull("faixas da playlist", action)
+        tap(action!!)
+        val remove = device.wait(Until.findObject(By.text("Tirar da playlist")), 5_000)
+        assertNotNull("menu da faixa", remove)
+        picture(device, "6-menu-da-faixa")
+        tap(remove)
+        until("faixa tirada") { LibraryCollections.get(context).playlists.single { it.name == "Estrada" }.tracks.none { it.title == "Árvore" } }
         assertTrue("o app fechou", device.hasObject(By.pkg(context.packageName).depth(0)))
         assertNull("mensagem de erro", device.findObject(By.textContains("parou de funcionar")))
     }
