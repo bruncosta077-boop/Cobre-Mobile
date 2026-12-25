@@ -92,8 +92,10 @@ class DeviceTest {
                 .flatMap(open::getActivitiesInStage).forEach { it.finish() }
         }
         Thread.sleep(500)
-        context.stopService(Intent(context, PlaybackService::class.java))
-        until("serviço encerrado") { !PlaybackService.isRunning() }
+        // O Android se conecta por um tempo ao serviço para montar o cartão de retomar a música.
+        val start = SystemClock.elapsedRealtime()
+        until("serviço encerrado", 90) { context.stopService(Intent(context, PlaybackService::class.java)); !PlaybackService.isRunning() }
+        (SystemClock.elapsedRealtime() - start).let { if (it > 3_000) say("serviço encerrado em $it ms") }
     }
 
     private fun connect(): MediaBrowser {
