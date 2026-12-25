@@ -282,7 +282,11 @@ class DeviceTest {
     private fun openApp(): UiDevice {
         val device = UiDevice.getInstance(instrumentation)
         context.startActivity(context.packageManager.getLaunchIntentForPackage(context.packageName)!!.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK))
-        if (!device.wait(Until.hasObject(By.pkg(context.packageName).depth(0)), 40_000))
+        for (attempt in 1..12) { // o lançador do emulador às vezes trava e põe um aviso por cima
+            if (device.wait(Until.hasObject(By.pkg(context.packageName).depth(0)), 4_000)) break
+            (device.findObject(By.text("Close app")) ?: device.findObject(By.text("Wait")))?.click()
+        }
+        if (!device.hasObject(By.pkg(context.packageName).depth(0)))
             throw AssertionError("o app não abriu; na frente: ${device.currentPackageName} " + device.findObjects(By.textContains("")).mapNotNull { runCatching { it.text }.getOrNull() }.take(8))
         return device
     }
