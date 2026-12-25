@@ -4,7 +4,7 @@
 
   <h1>Cobre Mobile</h1>
   <p>Player Android do ecossistema Cobre</p>
-  <p><strong>Versão atual: 0.82.1</strong></p>
+  <p><strong>Versão do código: 0.82.1</strong></p>
 </div>
 
 Desenvolvimento principal: Bruno C S Moraes · Contribuição ao projeto: [@dilucas00](https://github.com/dilucas00).
@@ -13,11 +13,20 @@ Desenvolvimento principal: Bruno C S Moraes · Contribuição ao projeto: [@dilu
 
 - [Baixar a release mais recente](https://github.com/bruncosta077-boop/Cobre-Mobile/releases/latest) (APK e, quando disponível, AAB).
 - [Histórico completo de versões](CHANGELOG.md).
-- [Estado e pendências do Mobile](STATUS.md).
+- [Estado e pendências do Mobile](STATUS.md) · [Roadmap](ROADMAP.md).
 
 O Mobile reproduz bibliotecas do celular e do Desktop, mantém fila e favoritos, oferece cache e reprodução offline, letras, modo vinil e conexão com Desktop, Server e TV.
 
 Requer Android 10 ou posterior.
+
+## O que mudou na 0.82.1
+
+- **Letras:** aparecem as das tags do arquivo e, para músicas do computador, a mesma do Desktop 3.45.0. A busca prefere a sincronizada.
+- **Memória:** fora da tela, as capas são liberadas para o Android sem parar a música.
+- **Ordem em português:** nomes com acento ficam no lugar certo.
+- **Outros alfabetos:** álbuns em japonês, russo ou árabe têm nota e capa próprias.
+
+A lista completa está no [histórico de versões](CHANGELOG.md).
 
 ## Ecossistema Cobre
 

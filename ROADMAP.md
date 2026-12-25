@@ -1,5 +1,12 @@
 # Cobre Mobile — roadmap de paridade com Desktop
 
+## Feito na 0.82.1
+
+- Letras das tags, do Desktop e do LRCLIB, com preferência para a sincronizada.
+- Memória das capas devolvida ao Android em segundo plano.
+- Ordenação em português e nota e capa próprias para álbuns em outros alfabetos.
+- **A validar em um celular:** letras de arquivos com tags, volta do segundo plano e reprodução com a tela apagada. Até aqui, só os testes automáticos passaram.
+
 ## Próximos pacotes
 
 ### Biblioteca do celular no Cobre
