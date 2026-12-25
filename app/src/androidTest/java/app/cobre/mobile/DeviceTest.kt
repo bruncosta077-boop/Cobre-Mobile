@@ -291,8 +291,8 @@ class DeviceTest {
         picture(device, "1-biblioteca")
         tap(device.findObject(By.textContains("Disco Órgão")))
         val song = device.wait(Until.findObject(By.text("Árvore")), 10_000)
-        assertNotNull("faixa na tela", song)
         picture(device, "2-album")
+        assertNotNull("faixa na tela", song)
         tap(song)
         until("tocar pela tela", 20) { PlaybackService.isRunning() }
         picture(device, "3-tocando")
