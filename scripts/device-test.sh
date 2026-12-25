@@ -3,6 +3,9 @@
 set -uo pipefail
 adb install -r -g app/build/outputs/apk/direct/debug/*.apk
 adb install -r -g app/build/outputs/apk/androidTest/direct/debug/*.apk
+# Emulador lento: sem janelas de “não está respondendo” do sistema por cima do app.
+adb shell settings put global hide_error_dialogs 1
+adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard; sleep 25
 adb logcat -c
 mkdir -p telas
 adb shell am instrument -w app.cobre.mobile.test/androidx.test.runner.AndroidJUnitRunner | tee telas/resultado.txt

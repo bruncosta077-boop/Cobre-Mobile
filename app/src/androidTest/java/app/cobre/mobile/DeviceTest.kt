@@ -262,7 +262,8 @@ class DeviceTest {
     private fun openApp(): UiDevice {
         val device = UiDevice.getInstance(instrumentation)
         context.startActivity(context.packageManager.getLaunchIntentForPackage(context.packageName)!!.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK))
-        assertTrue("o app não abriu", device.wait(Until.hasObject(By.pkg(context.packageName).depth(0)), 20_000))
+        if (!device.wait(Until.hasObject(By.pkg(context.packageName).depth(0)), 40_000))
+            throw AssertionError("o app não abriu; na frente: ${device.currentPackageName} " + device.findObjects(By.textContains("")).mapNotNull { runCatching { it.text }.getOrNull() }.take(8))
         return device
     }
 
