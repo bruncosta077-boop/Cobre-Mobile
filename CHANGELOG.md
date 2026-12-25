@@ -1,5 +1,9 @@
 # Histórico de versões — Cobre Mobile
 
+## 0.82.1 — Ordem alfabética em português
+
+- Artistas, álbuns e playlists com acento aparecem no lugar certo, como na TV. Antes, nomes como Ângela e Órgão iam para depois do Z.
+
 ## 0.82.0 — Busca de letras mais confiável
 
 - A busca escolhe resultados por título, artista, álbum e duração, com limite mínimo de correspondência e uma consulta ampla como alternativa.
