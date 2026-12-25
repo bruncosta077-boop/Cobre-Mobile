@@ -1,6 +1,10 @@
 # Histórico de versões — Cobre Mobile
 
-## 0.82.1 — Ordem alfabética em português
+## 0.82.1 — Letras melhores e ordem em português
+
+- Letras gravadas nas tags dos arquivos do celular aparecem no player.
+- Para músicas do computador, o Mobile usa a letra que o Desktop tem, inclusive a escolhida nele. Requer Desktop 3.45.0; com versões anteriores, a busca no LRCLIB continua.
+- A busca prefere letras com tempo, entende remasterizações e parcerias e não usa o tempo de outra gravação.
 
 - Artistas, álbuns e playlists com acento aparecem no lugar certo, como na TV. Antes, nomes como Ângela e Órgão iam para depois do Z.
 - Álbuns em japonês, russo, árabe e outros alfabetos têm nota e capa próprias. Antes, uma nota ou capa valia para todos eles; confira as desses álbuns e refaça se for preciso.
