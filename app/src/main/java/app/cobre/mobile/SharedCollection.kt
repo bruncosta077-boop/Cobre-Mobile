@@ -67,7 +67,10 @@ internal class SharedCollection(context: Context, identity: String) {
     val playlists: List<CollectionPlaylist> get() = entries.filter { it.optString("kind") == "playlist" }.map {
         val value = it.getJSONObject("value")
         CollectionPlaylist(it.getString("id"), value.getString("name"), value.optJSONArray("trackIds").ids(), it.optLong("version"))
-    }.sortedBy { it.name.lowercase() }
+    }.let { rows ->
+        val alphabetical = libraryCollator()
+        rows.sortedWith(Comparator<CollectionPlaylist> { a, b -> alphabetical.compare(a.name, b.name) })
+    }
     val recent: List<Int> get() = serverState.optJSONArray("recent").let { rows ->
         if (rows == null) emptyList() else (0 until rows.length()).mapNotNull { rows.optJSONObject(it)?.optInt("trackId") }
     }

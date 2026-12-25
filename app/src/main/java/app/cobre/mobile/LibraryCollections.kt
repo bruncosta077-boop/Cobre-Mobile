@@ -238,9 +238,7 @@ class LibraryCollections private constructor(context: Context) {
     }
 
     private fun albumIdentity(album: Album): String {
-        fun norm(value: String) = java.text.Normalizer.normalize(value.trim().lowercase(), java.text.Normalizer.Form.NFD)
-            .replace(Regex("\\p{Mn}+"), "").replace(Regex("[^a-z0-9]+"), "")
-        return "${norm(album.artist)}|${norm(album.title)}"
+        return "${catalogNameKey(album.artist)}|${catalogNameKey(album.title)}"
     }
 
     fun isFavorite(track: Track) = isFavoriteUri(track.uri)

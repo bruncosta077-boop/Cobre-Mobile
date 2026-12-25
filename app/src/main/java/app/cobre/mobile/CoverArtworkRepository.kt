@@ -13,7 +13,6 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.security.MessageDigest
-import java.text.Normalizer
 
 data class CoverCandidate(val source: String, val bytes: ByteArray)
 
@@ -187,8 +186,7 @@ class CoverArtworkRepository(context: Context) {
 
     private fun decodeCover(bytes: ByteArray): Bitmap? = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
     private fun albumKey(artist: String, album: String) = digest("${norm(artist)}|${norm(album)}")
-    private fun norm(value: String) = Normalizer.normalize(value.trim().lowercase(), Normalizer.Form.NFD)
-        .replace(Regex("\\p{Mn}+"), "").replace(Regex("[^a-z0-9]+"), "")
+    private fun norm(value: String) = catalogNameKey(value)
     private fun encode(value: String) = URLEncoder.encode(value, Charsets.UTF_8.name())
     private fun digest(value: String) = MessageDigest.getInstance("SHA-256").digest(value.toByteArray())
         .joinToString("") { "%02x".format(it) }
