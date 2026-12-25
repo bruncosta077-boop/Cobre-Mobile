@@ -319,13 +319,34 @@ class DeviceTest {
         tap(song)
         until("tocar pela tela", 20) { PlaybackService.isRunning() }
         picture(device, "3-tocando")
-        device.pressBack(); device.pressBack()
+        val mini = device.wait(Until.findObject(By.desc("Pausar")), 5_000)
+        assertNotNull("miniplayer", mini)
+        device.click(device.displayWidth / 3, mini.visibleCenter.y)
+        val more = device.wait(Until.findObject(By.descContains("Mais ações")), 8_000)
+        assertNotNull("player aberto", more)
+        picture(device, "3b-player")
+        tap(more)
+        assertNotNull("temporizador no menu", device.wait(Until.findObject(By.text("Temporizador para dormir")), 5_000)?.also(::tap))
+        assertNotNull("opções do temporizador", device.wait(Until.findObject(By.text("30 minutos")), 5_000))
+        picture(device, "3c-temporizador")
+        tap(device.findObject(By.text("30 minutos")))
+        until("temporizador ligado") { SleepTimer.state.value is SleepMode.At }
+        device.pressBack()
+        device.wait(Until.hasObject(By.text("Reproduzir")), 5_000)
+        device.pressBack()
         (device.wait(Until.findObject(By.descContains("coleção")), 3_000) ?: device.findObject(By.textContains("Coleç")))?.let(::tap)
         picture(device, "4-colecao")
-        val list = device.wait(Until.findObject(By.text("Estrada")), 5_000)
+        var list = device.wait(Until.findObject(By.text("Estrada")), 2_000)
+        repeat(4) {
+            if (list == null) {
+                device.swipe(device.displayWidth / 2, device.displayHeight * 3 / 4, device.displayWidth / 2, device.displayHeight / 4, 30)
+                list = device.wait(Until.findObject(By.text("Estrada")), 2_000)
+            }
+        }
         assertNotNull("playlist na tela", list)
-        tap(list)
+        tap(list!!)
         picture(device, "5-playlist")
+        assertNotNull("faixas da playlist", device.findObject(By.descContains("Ações de")))
         assertTrue("o app fechou", device.hasObject(By.pkg(context.packageName).depth(0)))
         assertNull("mensagem de erro", device.findObject(By.textContains("parou de funcionar")))
     }

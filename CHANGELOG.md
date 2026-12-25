@@ -1,5 +1,29 @@
 # Histórico de versões — Cobre Mobile
 
+## 0.83.0 — Android Auto, widget, temporizador e playlists
+
+**No carro e fora do app**
+
+- **Android Auto:** navegue por álbuns, artistas, playlists, favoritas e baixadas no painel do carro, busque por voz e toque tudo no aleatório. Usa as músicas do celular e as baixadas, que tocam sem internet.
+- Como o Cobre não vem da Play Store, ligue uma vez no Android Auto: Configurações → toque dez vezes em **Versão** → menu → **Configurações do desenvolvedor** → **Fontes desconhecidas**.
+- **Widget** para a tela inicial, com capa, faixa e controles.
+- O botão do fone, o widget e o painel do Android retomam a última fila mesmo com o Cobre fechado.
+
+**Playlists**
+
+- Importe e exporte em **M3U8**, no mesmo formato do Cobre Desktop. A busca usa a pasta e, se ela mudou, artista, título e duração. Faixas ausentes ou com mais de uma versão aparecem em uma lista antes de salvar.
+- Abra uma playlist do celular para tocar a partir de uma faixa, mudar a ordem, tirar músicas ou renomear.
+- **Tocar em seguida** e **Adicionar à playlist** estão no menu de faixas, álbuns e playlists.
+
+**Reprodução**
+
+- **Temporizador para dormir**, no menu do player: de 15 a 90 minutos ou no fim da faixa. O volume baixa aos poucos.
+- **Volume igual entre as músicas**, em Configurações → Som. As marcas do arquivo agora são lidas onde o Android as entrega; antes, a opção podia não ter efeito. Sem marca, o Cobre mede enquanto a música toca e acerta a partir da próxima vez.
+
+**Qualidade**
+
+- A cada mudança, o app é instalado e usado em um Android 14 emulado: carro, busca por voz, retomada, temporizador, volume, widget, playlists e telas.
+
 ## 0.82.1 — Letras melhores e ordem em português
 
 - Letras gravadas nas tags dos arquivos do celular aparecem no player.

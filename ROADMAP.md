@@ -1,5 +1,17 @@
 # Cobre Mobile — roadmap de paridade com Desktop
 
+## Feito na 0.83.0
+
+| Área | O que mudou | Conferido em |
+| --- | --- | --- |
+| Carro | Android Auto com álbuns, artistas, playlists, baixadas e busca por voz. | Android 14 emulado, pelo mesmo caminho que o carro usa |
+| Tela inicial | Widget com capa e controles. | Android 14 emulado |
+| Retomada | Botão do fone e widget voltam à última fila com o app fechado. | Android 14 emulado |
+| Playlists | M3U8, reordenar, renomear, tirar músicas, tocar em seguida. | Android 14 emulado |
+| Reprodução | Temporizador e volume igual com medição própria. | Android 14 emulado e comparação com o FFmpeg |
+
+**A validar em um celular e em um carro:** o painel do Android Auto, o widget na tela inicial de cada fabricante, fones Bluetooth e o temporizador com a tela apagada.
+
 ## Feito na 0.82.1
 
 - Letras das tags, do Desktop e do LRCLIB, com preferência para a sincronizada.
@@ -27,7 +39,7 @@
 | Pacote | O que entrega | Teste de pronto |
 | --- | --- | --- |
 | Biblioteca unificada | Mostra uma vez cada edição que existe no celular e no computador. Prefere a cópia local ou já baixada e permite escolher a fonte pelo menu do álbum. Remasters, versões ao vivo e edições diferentes ficam separados. | Duplicar uma edição nos dois aparelhos, incluir um remaster e desconectar uma fonte. A edição em comum continua disponível pela outra cópia e o remaster mantém sua posição na biblioteca. |
-| Playlists portáteis | Importar e exportar M3U8 no Desktop e no Mobile, preservando ordem e repetições. Na importação, mostrar faixas encontradas, ausentes ou ambíguas para revisão. Playlists recuperadas aparecem na TV pela Coleção Cobre ID quando forem compartilhadas. | Exportar uma playlist, mover a pasta das músicas e importá-la de novo. A ordem se mantém e correspondências ambíguas ficam disponíveis para revisão. |
+| Playlists portáteis (Desktop e Mobile prontos; falta a TV) | Importar e exportar M3U8 no Desktop e no Mobile, preservando ordem e repetições. Na importação, mostrar faixas encontradas, ausentes ou ambíguas para revisão. Playlists recuperadas aparecem na TV pela Coleção Cobre ID quando forem compartilhadas. | Exportar uma playlist, mover a pasta das músicas e importá-la de novo. A ordem se mantém e correspondências ambíguas ficam disponíveis para revisão. |
 | Perfis por saída de áudio | Lembrar os ajustes de cada DAC, fone Bluetooth e saída HDMI. Mostrar o perfil ativo no caminho do sinal e aplicar apenas os ajustes suportados pela saída. | Alternar entre DAC, Bluetooth e HDMI e conferir que cada um recupera seus próprios ajustes de áudio. |
 | Cobre Replay da conta | Consolidar o histórico de Desktop, Mobile e TV e incluir reproduções offline quando o aparelho reconectar. Usar o mesmo identificador de sessão para evitar dupla contagem em transferências. | Começar uma faixa no PC, continuar na TV e sincronizar uma escuta offline do Mobile. O resumo conta uma vez a faixa transferida e inclui a escuta offline. |
 | Prateleiras de álbuns | Organizar discos inteiros em coleções próprias, como Para ouvir, Ao vivo e Favoritos de jazz. Sincronizar a seleção e a ordem pela Conta Cobre. | Montar uma prateleira no Mobile e abri-la na TV e no Desktop com os mesmos álbuns na ordem escolhida. |
@@ -41,7 +53,7 @@
 | Cobre em várias salas | Agrupar aparelhos para tocar a mesma música de forma sincronizada, com volume por aparelho. Começar com dois aparelhos em Wi-Fi e compensar o atraso de cada saída. | Ouvir a mesma faixa em dois aparelhos, pausar, mudar de posição e medir se voltam a tocar juntos após uma oscilação da rede. |
 | Biblioteca no NAS | Oferecer um serviço leve para indexar e compartilhar músicas de um armazenamento de rede como outra fonte autorizada. Desktop, Mobile e TV usam a mesma biblioteca do NAS quando o computador pessoal está desligado. | Desligar o computador pessoal, abrir um álbum e tocar a partir do NAS no Mobile e na TV com as permissões da Conta Cobre. |
 | Verificar e normalizar a coleção | Fazer uma varredura opcional para encontrar faixas que o decodificador não consegue ler até o fim e calcular ReplayGain por faixa e álbum quando as tags faltarem. Guardar os resultados no Cobre. | Detectar um arquivo truncado e tocar dois álbuns com níveis diferentes, mantendo a dinâmica e as diferenças de volume entre faixas de cada disco. |
-| Cobre no Android Auto | Expor álbuns baixados, playlists, recentes e controles essenciais no painel do carro. Começar pelo catálogo disponível offline. | No emulador do Android Auto, escolher um álbum baixado, iniciar a reprodução e trocar de faixa sem usar a tela do celular nem a rede. |
+| Cobre no Android Auto (feito na 0.83.0; falta validar em um carro) | Expor álbuns baixados, playlists, recentes e controles essenciais no painel do carro. Começar pelo catálogo disponível offline. | No emulador do Android Auto, escolher um álbum baixado, iniciar a reprodução e trocar de faixa sem usar a tela do celular nem a rede. |
 
 ## Histórico de propostas
 
