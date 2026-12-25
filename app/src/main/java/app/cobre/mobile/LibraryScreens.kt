@@ -639,7 +639,7 @@ private fun AlbumCoverWithRepairMenu(album: Album, onRepair: () -> Unit, artwork
                     onClick = { scope.launch { collections.setRating(album, if (rating == star) 0 else star) } },
                     modifier = Modifier.size(if (wide) 27.dp else 30.dp),
                 ) {
-                    Icon(if (star <= rating) Icons.Default.Star else Icons.Default.StarBorder, "$star estrelas",
+                    Icon(if (star <= rating) Icons.Default.Star else Icons.Default.StarBorder, if (star == 1) "1 estrela" else "$star estrelas",
                         tint = if (star <= rating) MaterialTheme.colorScheme.primary else Mu, modifier = Modifier.size(20.dp))
                 }
             }

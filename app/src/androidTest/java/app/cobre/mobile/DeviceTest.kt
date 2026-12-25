@@ -291,6 +291,8 @@ class DeviceTest {
         assertNotNull("álbum na tela", device.wait(Until.findObject(By.textContains("Disco Órgão")), 25_000))
         picture(device, "1-biblioteca")
         tap(device.findObject(By.textContains("Disco Órgão")))
+        device.wait(Until.hasObject(By.text("Reproduzir")), 10_000)
+        device.swipe(device.displayWidth / 2, device.displayHeight * 3 / 4, device.displayWidth / 2, device.displayHeight / 4, 30)
         val song = device.wait(Until.findObject(By.text("Árvore")), 10_000)
         picture(device, "2-album")
         assertNotNull("faixa na tela", song)
@@ -298,7 +300,7 @@ class DeviceTest {
         until("tocar pela tela", 20) { PlaybackService.isRunning() }
         picture(device, "3-tocando")
         device.pressBack(); device.pressBack()
-        (device.wait(Until.findObject(By.descContains("Coleç")), 3_000) ?: device.findObject(By.textContains("Coleç")))?.let(::tap)
+        (device.wait(Until.findObject(By.descContains("coleção")), 3_000) ?: device.findObject(By.textContains("Coleç")))?.let(::tap)
         picture(device, "4-colecao")
         val list = device.wait(Until.findObject(By.text("Estrada")), 5_000)
         assertNotNull("playlist na tela", list)
