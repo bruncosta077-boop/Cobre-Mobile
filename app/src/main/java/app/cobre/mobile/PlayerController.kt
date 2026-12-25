@@ -275,7 +275,7 @@ class PlayerController(context: Context) {
         queue = queue.toMutableList().also { it.addAll(at, tracks) }
         p.addMediaItems(at, tracks.map(::mediaItem))
         if (p.shuffleModeEnabled) p.sendCustomCommand(androidx.media3.session.SessionCommand(CMD_PLAY_NEXT, android.os.Bundle.EMPTY),
-            android.os.Bundle().apply { putInt("index", at); putInt("count", tracks.size) })
+            android.os.Bundle().apply { putInt("index", at); putInt("count", tracks.size); putInt("size", queue.size) })
         sync(p, forceSave = true)
     }
 

@@ -80,8 +80,15 @@ class DeviceTest {
     @After fun release() {
         main { SleepTimer.cancel(); browser?.run { stop(); clearMediaItems(); release() } }
         browser = null
+        main {
+            val open = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
+            androidx.test.runner.lifecycle.Stage.entries.filter { it != androidx.test.runner.lifecycle.Stage.DESTROYED }
+                .flatMap(open::getActivitiesInStage).forEach { it.finish() }
+        }
+        Thread.sleep(500)
         context.stopService(Intent(context, PlaybackService::class.java))
         until("serviço encerrado") { !PlaybackService.isRunning() }
+        PlaybackMemory.prefs(context).edit().clear().commit()
     }
 
     private fun connect(): MediaBrowser {
@@ -113,7 +120,8 @@ class DeviceTest {
         car.play(songs[1].mediaId)
         main { assertEquals(3, car.mediaItemCount); assertEquals(1, car.currentMediaItemIndex); assertEquals("Árvore", car.mediaMetadata.title.toString()) }
         main { car.seekToNext() }
-        until("próxima faixa") { car.mediaMetadata.title.toString() == "Fim" && car.isPlaying }
+        runCatching { until("próxima faixa") { car.mediaMetadata.title.toString() == "Fim" && car.isPlaying } }
+            .onFailure { throw AssertionError(main { "próxima: ${car.mediaMetadata.title} estado ${car.playbackState} tocando ${car.isPlaying} erro ${car.playerError}" }) }
         assertEquals(1, car.children(CarNode.artist("Banda Ação")).size)
         until("fila guardada") { PlaybackMemory.read(context)?.let { it.tracks.size == 3 && it.currentIndex == 2 } == true }
         until("histórico guardado") { LibraryCollections.get(context).history.any { it.title == "Árvore" } }
@@ -204,10 +212,10 @@ class DeviceTest {
         main { player.toggleShuffle() }
         until("aleatório") { player.state.value.shuffleEnabled }
         repeat(3) {
-            main { player.playNext(listOf(tracks[2].copy(title = "Escolhida"))) }
+            main { player.playNext(listOf(tracks[2].copy(title = "Escolhida $it"))) }
             Thread.sleep(600)
             main { player.next() }
-            until("em seguida toca a escolhida") { player.state.value.title == "Escolhida" }
+            until("em seguida toca a escolhida $it") { player.state.value.title == "Escolhida $it" }
         }
         main { player.clearQueue(); player.release() }
     }

@@ -258,7 +258,12 @@ class PlaybackService : MediaLibraryService() {
             when (customCommand.customAction) {
                 CMD_SHUFFLE -> player.shuffleModeEnabled = !player.shuffleModeEnabled
                 CMD_FAVORITE -> currentTrack(player)?.let { track -> serviceScope.launch { runCatching { collections.toggleFavorite(track) } } }
-                CMD_PLAY_NEXT -> (player as? ExoPlayer)?.let { placeNext(it, args.getInt("index"), args.getInt("count")) }
+                CMD_PLAY_NEXT -> serviceScope.launch(Dispatchers.Main) {
+                    val size = args.getInt("size")
+                    // O pedido pode chegar antes de as faixas entrarem na fila.
+                    repeat(40) { if (player.mediaItemCount < size) delay(25) }
+                    if (player is ExoPlayer && player.mediaItemCount == size) placeNext(player, args.getInt("index"), args.getInt("count"))
+                }
                 else -> return Futures.immediateFuture(SessionResult(SessionError.ERROR_NOT_SUPPORTED))
             }
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
