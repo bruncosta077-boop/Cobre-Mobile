@@ -8,6 +8,8 @@ import android.provider.MediaStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import java.text.Collator
+import java.util.Locale
 
 data class Track(
     val id: Long, val uri: Uri, val title: String, val artist: String,
@@ -69,22 +71,39 @@ data class Album(
 }
 data class Artist(val name: String, val albums: List<Album>, val tracks: List<Track>)
 
+/** Ordena nomes como a TV: sem diferenciar acentos nem maiúsculas (pt-BR). Não é thread-safe, use uma instância por ordenação. */
+internal fun libraryCollator(): Collator = Collator.getInstance(Locale.forLanguageTag("pt-BR")).apply {
+    strength = Collator.PRIMARY
+}
+
 internal enum class AlbumOrder(val key: String, val label: String) {
     Artist("artist", "Artista · primeiro ao último"),
     Release("release", "Ano · mais antigos primeiro");
 
-    fun arrange(albums: List<Album>): List<Album> = when (this) {
-        Artist -> albums.sortedWith(byArtistThenRelease)
-        Release -> albums.sortedWith(byReleaseThenArtist)
+    fun arrange(albums: List<Album>): List<Album> {
+        val alphabetical = libraryCollator()
+        return when (this) {
+            Artist -> albums.sortedWith(byArtistThenRelease(alphabetical))
+            Release -> albums.sortedWith(byReleaseThenArtist(alphabetical))
+        }
     }
 
     companion object {
-        private val artistName: (Album) -> String = { it.artist.lowercase() }
-        private val releaseYear: (Album) -> Int = { it.year.takeIf { year -> year > 0 } ?: Int.MAX_VALUE }
-        private val title: (Album) -> String = { it.title.lowercase() }
-        private val date: (Album) -> String = { it.releaseDate }
-        private val byArtistThenRelease = compareBy(artistName, releaseYear, date, title, Album::key)
-        private val byReleaseThenArtist = compareBy(releaseYear, date, artistName, title, Album::key)
+        private fun byArtistThenRelease(alphabetical: Collator): Comparator<Album> =
+            Comparator<Album> { a, b -> alphabetical.compare(a.artist, b.artist) }
+                // "Banda" e "Bánda" empatam no collator; sem isto os álbuns dos dois se misturariam
+                .thenBy { it.artist.lowercase() }
+                .thenBy { it.year.takeIf { year -> year > 0 } ?: Int.MAX_VALUE }
+                .thenBy { it.releaseDate }
+                .thenComparator { a, b -> alphabetical.compare(a.title, b.title) }
+                .thenBy { it.key }
+
+        private fun byReleaseThenArtist(alphabetical: Collator): Comparator<Album> =
+            compareBy<Album> { it.year.takeIf { year -> year > 0 } ?: Int.MAX_VALUE }
+                .thenBy { it.releaseDate }
+                .thenComparator { a, b -> alphabetical.compare(a.artist, b.artist) }
+                .thenComparator { a, b -> alphabetical.compare(a.title, b.title) }
+                .thenBy { it.key }
 
         fun fromKey(key: String?) = entries.firstOrNull { it.key == key } ?: Artist
     }
@@ -209,7 +228,10 @@ class LocalLibrary(private val context: Context) {
 
     fun artists(tracks: List<Track>): List<Artist> = artistsFromAlbums(albums(tracks))
 
-    fun artistsFromAlbums(albums: List<Album>): List<Artist> = albums.groupBy { it.artist.lowercase() }
-        .map { (_, albums) -> Artist(albums.first().artist, albums, albums.flatMap(Album::tracks)) }
-        .sortedBy { it.name.lowercase() }
+    fun artistsFromAlbums(albums: List<Album>): List<Artist> {
+        val alphabetical = libraryCollator()
+        return albums.groupBy { it.artist.lowercase() }
+            .map { (_, albums) -> Artist(albums.first().artist, albums, albums.flatMap(Album::tracks)) }
+            .sortedWith(Comparator<Artist> { a, b -> alphabetical.compare(a.name, b.name) })
+    }
 }

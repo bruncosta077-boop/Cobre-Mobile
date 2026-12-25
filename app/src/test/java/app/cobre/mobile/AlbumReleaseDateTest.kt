@@ -34,4 +34,19 @@ class AlbumReleaseDateTest {
         assertEquals(listOf(a1, a2, b1), AlbumOrder.Artist.arrange(listOf(b1, a2, a1)))
         assertEquals(listOf(b1, a1, a2), AlbumOrder.Release.arrange(listOf(a2, a1, b1)))
     }
+
+    @Test fun accentedArtistsSortAlphabeticallyLikeTheTv() {
+        val names = listOf("Zeca Pagodinho", "Émerson", "caetano veloso", "Ângela Maria", "Órgão Elétrico", "Milton Nascimento")
+        val albums = names.map { Album(it, "Disco", 2000, emptyList()) }
+        assertEquals(
+            listOf("Ângela Maria", "caetano veloso", "Émerson", "Milton Nascimento", "Órgão Elétrico", "Zeca Pagodinho"),
+            AlbumOrder.Artist.arrange(albums).map { it.artist },
+        )
+    }
+
+    @Test fun artistsThatDifferOnlyByAccentKeepTheirAlbumsTogether() {
+        val plain = listOf(Album("Banda", "Um", 1980, emptyList()), Album("Banda", "Dois", 1990, emptyList()))
+        val accented = listOf(Album("Bánda", "Três", 1985, emptyList()), Album("Bánda", "Quatro", 1995, emptyList()))
+        assertEquals(plain + accented, AlbumOrder.Artist.arrange(listOf(accented[1], plain[1], accented[0], plain[0])))
+    }
 }
