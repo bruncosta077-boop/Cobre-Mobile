@@ -96,5 +96,5 @@ class CobreWidget : AppWidgetProvider() {
 @OptIn(UnstableApi::class)
 class ResumeReceiver : MediaButtonReceiver() {
     override fun shouldStartForegroundService(context: Context, intent: Intent) =
-        PlaybackService.isRunning() || PlaybackMemory.exists(context)
+        PlaybackService.hasQueue() || PlaybackMemory.exists(context)
 }

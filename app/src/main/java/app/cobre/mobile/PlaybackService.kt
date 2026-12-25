@@ -777,6 +777,7 @@ class PlaybackService : MediaLibraryService() {
     companion object {
         @Volatile private var activeSignalService: PlaybackService? = null
         internal fun isRunning(): Boolean = activeSignalService != null
+        internal fun hasQueue(): Boolean = (activeSignalService?.session?.player?.mediaItemCount ?: 0) > 0
         internal fun refreshWidget(): Boolean {
             val service = activeSignalService ?: return false
             if ((service.session?.player?.mediaItemCount ?: 0) == 0) return false

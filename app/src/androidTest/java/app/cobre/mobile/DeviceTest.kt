@@ -78,7 +78,13 @@ class DeviceTest {
     }
 
     @After fun release() {
-        main { SleepTimer.cancel(); browser?.run { stop(); clearMediaItems(); release() } }
+        main { SleepTimer.cancel(); browser?.run { stop(); clearMediaItems() } }
+        closeEverything()
+        PlaybackMemory.prefs(context).edit().clear().commit()
+    }
+
+    private fun closeEverything() {
+        main { browser?.release() }
         browser = null
         main {
             val open = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
@@ -88,7 +94,6 @@ class DeviceTest {
         Thread.sleep(500)
         context.stopService(Intent(context, PlaybackService::class.java))
         until("serviço encerrado") { !PlaybackService.isRunning() }
-        PlaybackMemory.prefs(context).edit().clear().commit()
     }
 
     private fun connect(): MediaBrowser {
@@ -160,16 +165,31 @@ class DeviceTest {
         car.play(CarNode.track(album(car).mediaId, 1))
         main { car.pause() }
         until("fila guardada") { PlaybackMemory.exists(context) }
-        main { car.release() }; browser = null
-        context.stopService(Intent(context, PlaybackService::class.java))
-        until("serviço encerrado") { !PlaybackService.isRunning() }
-        openApp()
-        context.sendBroadcast(Intent(Intent.ACTION_MEDIA_BUTTON).setComponent(ComponentName(context, ResumeReceiver::class.java))
-            .putExtra(Intent.EXTRA_KEY_EVENT, android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_PLAY)))
-        until("serviço de volta") { PlaybackService.isRunning() }
-        val again = connect()
-        until("retomar") { again.isPlaying && again.mediaMetadata.title.toString() == "Árvore" }
+        // Com a tela já parada e bem na hora em que ela está abrindo e restaurando a fila.
+        for (delay in listOf(3_000L, 0L, 400L, 900L)) {
+            closeEverything()
+            openApp()
+            Thread.sleep(delay)
+            context.sendBroadcast(playButton())
+            until("serviço de volta ($delay)") { PlaybackService.isRunning() }
+            val again = connect()
+            until("retomar ($delay)", 20) { again.isPlaying && again.mediaMetadata.title.toString() == "Árvore" }
+            main { again.pause() }
+            until("fila guardada de novo") { PlaybackMemory.exists(context) }
+        }
+        Thread.sleep(6_000) // o Android fecha o app aqui se o serviço não cumpriu o combinado
     }
+
+    @Test fun botaoDoFoneSemFilaNaoFechaOApp() {
+        openApp()
+        until("tela conectada") { PlaybackService.isRunning() }
+        context.sendBroadcast(playButton())
+        Thread.sleep(12_000)
+        main { assertTrue(!PlaybackService.hasQueue()) }
+    }
+
+    private fun playButton() = Intent(Intent.ACTION_MEDIA_BUTTON).setComponent(ComponentName(context, ResumeReceiver::class.java))
+        .putExtra(Intent.EXTRA_KEY_EVENT, android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_PLAY))
 
     @Test fun temporizadorParaEDevolveOVolume() {
         val car = connect(); val album = album(car).mediaId

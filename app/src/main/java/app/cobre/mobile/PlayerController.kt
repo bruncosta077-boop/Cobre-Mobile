@@ -178,8 +178,9 @@ class PlayerController(context: Context) {
                     queue = saved.tracks
                     player.shuffleModeEnabled = saved.shuffleEnabled
                     player.repeatMode = saved.repeatMode
+                    // Sem pausar: se o botão do fone acabou de pedir para tocar, o pedido continua valendo.
                     player.setMediaItems(items, saved.currentIndex, saved.positionMs)
-                    player.pause()
+                    if (player.playWhenReady) player.prepare()
                     lastSavedOptions = QueueOptions(saved.currentIndex, saved.shuffleEnabled, saved.repeatMode)
                     lastSavedTracks = queue
                     lastSavedPositionMs = saved.positionMs
