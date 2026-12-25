@@ -5,7 +5,7 @@ package app.cobre.mobile
 import android.content.Context
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Metadata
-import androidx.media3.exoplayer.MetadataRetriever
+import androidx.media3.inspector.MetadataRetriever
 import androidx.media3.extractor.metadata.id3.BinaryFrame
 import androidx.media3.extractor.metadata.id3.TextInformationFrame
 import androidx.media3.extractor.metadata.vorbis.VorbisComment
@@ -18,7 +18,8 @@ internal object EmbeddedLyrics {
 
     fun read(context: Context, track: Track): String? {
         if (track.uri.scheme != "content" && track.uri.scheme != "file") return null
-        val groups = MetadataRetriever.retrieveMetadata(context, MediaItem.fromUri(track.uri)).get(4, TimeUnit.SECONDS)
+        val groups = MetadataRetriever.Builder(context, MediaItem.fromUri(track.uri)).build()
+            .use { it.retrieveTrackGroups().get(4, TimeUnit.SECONDS) }
         val texts = buildList {
             for (group in 0 until groups.length) for (index in 0 until groups[group].length) {
                 val metadata = groups[group].getFormat(index).metadata ?: continue
