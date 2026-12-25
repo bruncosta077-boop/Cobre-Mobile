@@ -1,13 +1,14 @@
 # Cobre Mobile — status
 
-Atualizado em 2026-12-25. A Release mais recente é a [0.82.1](https://github.com/bruncosta077-boop/Cobre-Mobile/releases/tag/mobile-v0.82.1). Consulte CHANGELOG.md para as notas detalhadas.
+Atualizado em 2026-12-25. A Release mais recente é a [0.83.0](https://github.com/bruncosta077-boop/Cobre-Mobile/releases/tag/mobile-v0.83.0). Consulte CHANGELOG.md para as notas detalhadas.
 
 ## Estado atual
 
-- O APK e o AAB assinados da 0.82.1 estão na Release.
+- O APK e o AAB assinados da 0.83.0 estão na Release.
 - Artistas, álbuns e playlists são ordenados em pt-BR. A mudança passou nos testes do CI; não foi conferida em aparelho físico.
 - A letra vem do arquivo ao lado da faixa, das tags, do Desktop ou do LRCLIB, com preferência para a sincronizada. Erros transitórios e HTTP 429 não ficam armazenados como “sem letra”.
 - Em segundo plano, a memória das capas é devolvida ao Android. A mudança tem teste unitário; não foi medida em aparelho físico.
+- O fluxo **Teste em emulador** instala o app em um Android 14 e exercita carro, retomada, temporizador, volume, widget, playlists e telas. Não substitui um celular e um carro de verdade.
 - Conexões diferencia a disponibilidade local e VPN; a transferência de biblioteca para a TV usa Cobre ID.
 - O áudio passa diretamente entre a fonte e o player; o Server coordena conta e autorização.
 - O app verifica atualizações e apresenta as notas antes de solicitar ao Android a instalação do APK.

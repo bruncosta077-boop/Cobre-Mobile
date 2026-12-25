@@ -23,6 +23,22 @@
         android:theme="@style/Theme.Cobre"
         android:usesCleartextTraffic="true">
         <meta-data android:name="com.google.mlkit.vision.DEPENDENCIES" android:value="barcode" />
+        <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc" />
+        <provider
+            android:name=".CoverProvider"
+            android:authorities="${applicationId}.capas"
+            android:exported="true" />
+        <receiver android:name=".ResumeReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_BUTTON" />
+            </intent-filter>
+        </receiver>
+        <receiver android:name=".CobreWidget" android:exported="false" android:label="Cobre">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_cobre" />
+        </receiver>
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -47,6 +63,8 @@
             android:foregroundServiceType="mediaPlayback">
             <intent-filter>
                 <action android:name="androidx.media3.session.MediaSessionService" />
+                <action android:name="androidx.media3.session.MediaLibraryService" />
+                <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
         <service android:name=".OfflineSyncService"

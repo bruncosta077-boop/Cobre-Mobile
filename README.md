@@ -4,7 +4,7 @@
 
   <h1>Cobre Mobile</h1>
   <p>Player Android do ecossistema Cobre</p>
-  <p><strong>Versão do código: 0.82.1</strong></p>
+  <p><strong>Versão do código: 0.83.0</strong></p>
 </div>
 
 Desenvolvimento principal: Bruno C S Moraes · Contribuição ao projeto: [@dilucas00](https://github.com/dilucas00).
@@ -18,6 +18,23 @@ Desenvolvimento principal: Bruno C S Moraes · Contribuição ao projeto: [@dilu
 O Mobile reproduz bibliotecas do celular e do Desktop, mantém fila e favoritos, oferece cache e reprodução offline, letras, modo vinil e conexão com Desktop, Server e TV.
 
 Requer Android 10 ou posterior.
+
+## O que mudou na 0.83.0
+
+- **Android Auto:** álbuns, artistas, playlists e busca por voz no painel do carro.
+- **Widget:** capa, faixa e controles na tela inicial. O botão do fone retoma a última fila com o app fechado.
+- **Playlists:** importar e exportar em M3U8, abrir, reordenar, renomear e tirar músicas.
+- **Tocar em seguida** e **Adicionar à playlist** em faixas, álbuns e playlists.
+- **Temporizador para dormir**, com o volume baixando aos poucos.
+- **Volume igual entre as músicas**, mesmo quando o arquivo não traz a marca de volume.
+
+### Ligar no Android Auto
+
+O Android Auto só mostra apps de fora da Play Store depois de uma liberação, feita uma vez:
+
+1. Abra as configurações do **Android Auto** no celular e toque dez vezes em **Versão**.
+2. No menu do canto, abra **Configurações do desenvolvedor**.
+3. Ligue **Fontes desconhecidas** e reconecte o celular ao carro.
 
 ## O que mudou na 0.82.1
 

@@ -249,9 +249,9 @@ fun SettingsPage(settings:MobileSettings,folderUri:String?,desktopStatus:String,
                                 TextButton(onClick={runCatching{context.startActivity(Intent(Settings.ACTION_SOUND_SETTINGS))}}){Icon(Icons.Default.Settings,null,tint=accent);Spacer(Modifier.width(7.dp));Text("Abrir áudio do Android",color=CobreColors.Creme)}
                             }
                         }}
-                        CobreSectionLabel("Normalização",Modifier.padding(top=14.dp))
+                        CobreSectionLabel("Volume entre músicas",Modifier.padding(top=14.dp))
                         CobreCard{
-                            CobreSwitchRow("Normalizar volume (ReplayGain)","Lê ganho e pico gravados nas tags da faixa. Sem tags, mantém o volume original.",replayGainEnabled){replayGainEnabled=it;audioPrefs.edit().putBoolean("replaygain_enabled",it).apply()}
+                            CobreSwitchRow("Volume igual entre as músicas","Usa a marca ReplayGain do arquivo. Sem ela, o Cobre mede enquanto a música toca e acerta a partir da próxima vez.",replayGainEnabled){replayGainEnabled=it;audioPrefs.edit().putBoolean("replaygain_enabled",it).apply()}
                         }
                         CobreSectionLabel("Equalizador e efeitos",Modifier.padding(top=14.dp))
                         CobreCard{Column(Modifier.padding(vertical=6.dp)){

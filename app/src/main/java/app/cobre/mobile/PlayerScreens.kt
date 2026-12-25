@@ -223,6 +223,8 @@ private fun PlayerAction(icon: ImageVector, label: String, description: String, 
     var moreActionsExpanded by remember(current?.uri){mutableStateOf(false)}
     var showSpectrum by remember(current?.uri){mutableStateOf(false)}
     var showAudioPath by remember { mutableStateOf(false) }
+    var showSleepTimer by remember { mutableStateOf(false) }
+    if (showSleepTimer) SleepTimerDialog { showSleepTimer = false }
     var showPlaylistDialog by remember(current?.uri){mutableStateOf(false)}
     var newPlaylistName by remember(current?.uri){mutableStateOf("")}
     val artwork = if (dynamicAlbumColors) coverRequest(current, 720) else null
@@ -285,6 +287,7 @@ private fun PlayerAction(icon: ImageVector, label: String, description: String, 
                     current?.let{track->
                         DropdownMenuItem(text={Text("Caminho do áudio")},leadingIcon={Icon(Icons.Default.Equalizer,null)},
                             onClick={moreActionsExpanded=false;showAudioPath=true})
+                        DropdownMenuItem(text={Text(rememberSleepLabel())},leadingIcon={Icon(Icons.Default.Bedtime,null)},onClick={moreActionsExpanded=false;showSleepTimer=true})
                         DropdownMenuItem(text={Text("Adicionar à playlist")},leadingIcon={Icon(Icons.Default.PlaylistAdd,null)},onClick={moreActionsExpanded=false;showPlaylistDialog=true})
                         DropdownMenuItem(text={Text("Buscar ou trocar capa")},leadingIcon={Icon(Icons.Default.Edit,null)},onClick={moreActionsExpanded=false;onChangeCover(track)})
                     }

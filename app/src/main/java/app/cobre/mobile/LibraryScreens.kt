@@ -572,6 +572,7 @@ internal fun selectLibrarySource(tracks:List<Track>,source:LibrarySource):List<T
                     if(activeDownload==t.uri.toString())CircularProgressIndicator(Modifier.padding(10.dp).size(20.dp),strokeWidth=2.dp,color=MaterialTheme.colorScheme.primary)
                     else IconButton(onClick={menu=true}){Icon(Icons.Default.MoreVert,"Ações da faixa",tint=Mu)}
                     DropdownMenu(expanded=menu,onDismissRequest={menu=false}){
+                        TrackActionItems(listOf(t)){menu=false}
                         DropdownMenuItem(text={Text("Adicionar à fila")},leadingIcon={Icon(Icons.Default.QueueMusic,null)},onClick={menu=false;onQueue(t)})
                         if(collections!=null)DropdownMenuItem(text={Text(if(t.uri.toString() in favoriteUris)"Remover dos favoritos" else "Adicionar aos favoritos")},leadingIcon={Icon(if(t.uri.toString() in favoriteUris)Icons.Default.Favorite else Icons.Default.FavoriteBorder,null)},onClick={menu=false;scope.launch{collections.toggleFavorite(t)}})
                         if(canDownload)DropdownMenuItem(text={Text(if(saved)"Remover download offline" else "Baixar para ouvir offline")},leadingIcon={Icon(if(saved)Icons.Default.DeleteOutline else Icons.Default.Download,null)},onClick={menu=false;onDownload(t)})
@@ -638,7 +639,7 @@ private fun AlbumCoverWithRepairMenu(album: Album, onRepair: () -> Unit, artwork
                     onClick = { scope.launch { collections.setRating(album, if (rating == star) 0 else star) } },
                     modifier = Modifier.size(if (wide) 27.dp else 30.dp),
                 ) {
-                    Icon(if (star <= rating) Icons.Default.Star else Icons.Default.StarBorder, "$star estrelas",
+                    Icon(if (star <= rating) Icons.Default.Star else Icons.Default.StarBorder, if (star == 1) "1 estrela" else "$star estrelas",
                         tint = if (star <= rating) MaterialTheme.colorScheme.primary else Mu, modifier = Modifier.size(20.dp))
                 }
             }
@@ -691,6 +692,7 @@ private fun AlbumCoverWithRepairMenu(album: Album, onRepair: () -> Unit, artwork
                                         leadingIcon = { Icon(Icons.Default.Download, null) },
                                         onClick = { expanded = false; it.toggle() })
                                 }
+                                TrackActionItems(album.tracks) { expanded = false }
                                 DropdownMenuItem(text = { Text("Adicionar à fila") },
                                     leadingIcon = { Icon(Icons.Default.QueueMusic, null) },
                                     onClick = { expanded = false; album.tracks.forEach(onQueue) })
@@ -780,7 +782,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.albumTrackRows(
             Box{
                 IconButton(onClick={menu=true}){Icon(Icons.Default.MoreVert,"Ações da faixa",tint=Mu)}
                 DropdownMenu(expanded=menu,onDismissRequest={menu=false}){
-                    DropdownMenuItem(text={Text("Adicionar à fila")},leadingIcon={Icon(Icons.Default.QueueMusic,null)},onClick={menu=false;onQueue(t)})
+                    TrackActionItems(listOf(t)){menu=false}
+                        DropdownMenuItem(text={Text("Adicionar à fila")},leadingIcon={Icon(Icons.Default.QueueMusic,null)},onClick={menu=false;onQueue(t)})
                     DropdownMenuItem(text={Text(if(collections.isFavorite(t))"Remover dos favoritos" else "Adicionar aos favoritos")},leadingIcon={Icon(if(collections.isFavorite(t))Icons.Default.Favorite else Icons.Default.FavoriteBorder,null)},onClick={menu=false;scope.launch{collections.toggleFavorite(t)}})
                 }
             }
@@ -810,9 +813,20 @@ private fun androidx.compose.foundation.lazy.LazyListScope.albumTrackRows(
     onQueuePlaylist: (List<Track>) -> Unit,
     onDownloadBatch: (List<Track>, String) -> Unit,
     onSharedCollection: () -> Unit,
+    library: List<Track> = emptyList(),
     offlinePlaylistAction: (DesktopPlaylist) -> OfflineGroupAction? = { null },
 ) {
     val scope=rememberCoroutineScope()
+    val (importPlaylist, exportPlaylist) = rememberPlaylistFiles(collections, library, scope)
+    var openPlaylist by remember { mutableStateOf<String?>(null) }
+    var renaming by remember { mutableStateOf<String?>(null) }
+    var deleting by remember { mutableStateOf<String?>(null) }
+    renaming?.let { name -> RenamePlaylistDialog(name, collections, scope) { renaming = null } }
+    deleting?.let { name ->
+        AlertDialog(onDismissRequest = { deleting = null }, title = { Text("Excluir “$name”?") }, text = { Text("As músicas continuam na biblioteca.") },
+            confirmButton = { TextButton(onClick = { deleting = null; scope.launch { collections.deletePlaylist(name) } }) { Text("Excluir") } },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancelar", color = Mu) } })
+    }
     var expandedPlaylistId by remember { mutableStateOf<String?>(null) }
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(start=16.dp,end=12.dp,bottom=20.dp)){
         item { TextButton(onClick = onSharedCollection) { Text("Coleção Cobre ID") } }
@@ -849,11 +863,24 @@ private fun androidx.compose.foundation.lazy.LazyListScope.albumTrackRows(
         item{Spacer(Modifier.height(10.dp));Row(Modifier.fillMaxWidth().padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically){Text("Tocadas recentemente",color=Tx,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold,modifier=Modifier.weight(1f));Text("${collections.history.size}",color=Mu)}}
         if(collections.history.isEmpty())item{Text("As faixas reproduzidas aparecerão aqui.",color=Mu,modifier=Modifier.padding(bottom=12.dp))}
         items(collections.history,key={"history:${it.uri}"}){track->CollectionTrackRow(track,collections,onQueue)}
-        item{Spacer(Modifier.height(14.dp));Row(Modifier.fillMaxWidth().padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically){Text("Playlists do celular",color=Tx,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold,modifier=Modifier.weight(1f));Text("${collections.playlists.size}",color=Mu)}}
-        if(collections.playlists.isEmpty())item{Text("Monte uma fila e salve como playlist na aba Fila.",color=Mu)}
-        items(collections.playlists,key={"playlist:${it.name}"}){playlist->
-            CollectionPlaylistRow(playlist.name, "${playlist.tracks.size} faixas", playlist.tracks, { onPlay(playlist.tracks, 0) },
-                onQueuePlaylist, onDownloadBatch, onDelete = { scope.launch { collections.deletePlaylist(playlist.name) } })
+        item {
+            Row(Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Playlists do celular", color = Tx, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                TextButton(onClick = importPlaylist) { Text("Importar M3U") }
+            }
+        }
+        if (collections.playlists.isEmpty()) item { Text("Salve a fila como playlist, use “Adicionar à playlist” em qualquer música ou importe um arquivo M3U.", color = Mu) }
+        for (playlist in collections.playlists) {
+            item(key = "playlist:${playlist.name}") {
+                CollectionPlaylistRow(playlist.name, "${playlist.tracks.size} faixas", playlist.tracks, { onPlay(playlist.tracks, 0) },
+                    onQueuePlaylist, onDownloadBatch, onOpen = { openPlaylist = if (openPlaylist == playlist.name) null else playlist.name },
+                    onDelete = { deleting = playlist.name }, onRename = { renaming = playlist.name }, onExport = { exportPlaylist(playlist) })
+            }
+            if (openPlaylist == playlist.name) items(playlist.tracks.size, key = { index -> "playlist:${playlist.name}:$index" }) { index ->
+                PlaylistTrackRow(playlist, index, { onPlay(playlist.tracks, index) }) { changed ->
+                    scope.launch { collections.editPlaylist(playlist.name, tracks = changed) }
+                }
+            }
         }
     }
 }
@@ -869,6 +896,8 @@ private fun CollectionPlaylistRow(
     onOpen: (() -> Unit)? = null,
     onDelete: (() -> Unit)? = null,
     offlineAction: OfflineGroupAction? = null,
+    onRename: (() -> Unit)? = null,
+    onExport: (() -> Unit)? = null,
 ) {
     var menu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(12.dp)).background(Panel)
@@ -884,6 +913,7 @@ private fun CollectionPlaylistRow(
                 Icon(Icons.Default.MoreVert, "Ações de $name", tint = Mu)
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                TrackActionItems(tracks) { menu = false }
                 DropdownMenuItem(text = { Text("Adicionar à fila") }, leadingIcon = { Icon(Icons.Default.Add, null) },
                     enabled = tracks.isNotEmpty(), onClick = { menu = false; onQueue(tracks) })
                 if (offlineAction != null) DropdownMenuItem(
@@ -893,6 +923,10 @@ private fun CollectionPlaylistRow(
                 )
                 if (offlineAction == null) DropdownMenuItem(text = { Text("Baixar para ouvir offline") }, leadingIcon = { Icon(Icons.Default.Download, null) },
                     enabled = tracks.any { it.uri.scheme == "http" }, onClick = { menu = false; onDownload(tracks, "playlist $name") })
+                if (onRename != null) DropdownMenuItem(text = { Text("Renomear") },
+                    leadingIcon = { Icon(Icons.Default.Edit, null) }, onClick = { menu = false; onRename() })
+                if (onExport != null) DropdownMenuItem(text = { Text("Exportar M3U8") }, enabled = tracks.isNotEmpty(),
+                    leadingIcon = { Icon(Icons.Default.Share, null) }, onClick = { menu = false; onExport() })
                 if (onDelete != null) DropdownMenuItem(text = { Text("Excluir playlist") },
                     leadingIcon = { Icon(Icons.Default.DeleteOutline, null) }, onClick = { menu = false; onDelete() })
             }
@@ -912,6 +946,7 @@ private fun CollectionPlaylistRow(
         Box{
             IconButton(onClick={menu=true}){Icon(Icons.Default.MoreVert,"Ações da faixa",tint=Mu)}
             DropdownMenu(expanded=menu,onDismissRequest={menu=false}){
+                TrackActionItems(listOf(track)){menu=false}
                 DropdownMenuItem(text={Text("Adicionar à fila")},leadingIcon={Icon(Icons.Default.QueueMusic,null)},onClick={menu=false;onQueue(track)})
                 DropdownMenuItem(text={Text(if(collections.isFavorite(track))"Remover dos favoritos" else "Adicionar aos favoritos")},leadingIcon={Icon(if(collections.isFavorite(track))Icons.Default.Favorite else Icons.Default.FavoriteBorder,null)},onClick={menu=false;scope.launch{collections.toggleFavorite(track)}})
             }

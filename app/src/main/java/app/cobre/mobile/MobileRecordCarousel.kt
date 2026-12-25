@@ -281,6 +281,7 @@ internal fun AlbumLayoutMenu(
 ) {
     DropdownMenu(expanded = expanded, onDismissRequest = close) {
         DropdownMenuItem(text = { Text("Reproduzir álbum") }, onClick = { close(); play(album.tracks) })
+        TrackActionItems(album.tracks, close)
         DropdownMenuItem(text = { Text("Adicionar à fila") }, onClick = { close(); queue(album.tracks) })
         AlbumRepairMenuItem { close(); repair(album) }
         DropdownMenuItem(text = { Text("Abrir álbum") }, onClick = { close(); open(album) })

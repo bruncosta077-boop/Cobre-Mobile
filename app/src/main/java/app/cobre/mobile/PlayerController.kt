@@ -12,8 +12,6 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
-import org.json.JSONArray
-import org.json.JSONObject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -50,7 +48,7 @@ class PlayerController(context: Context) {
     private var pendingAdditions: List<Track> = emptyList()
     private val restoreScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var restoreJob: Job? = null
-    private val playbackPrefs = appContext.getSharedPreferences("cobre-playback-state", Context.MODE_PRIVATE)
+    private val playbackPrefs = PlaybackMemory.prefs(appContext)
     private var restoring = false
     private var lastSavedPositionMs = -SAVE_POSITION_INTERVAL_MS
     private var lastSavedTracks: List<Track>? = null
@@ -65,7 +63,8 @@ class PlayerController(context: Context) {
         if (controller != null || connecting || !restoreScope.isActive) return
         connecting = true
         val token = SessionToken(appContext, ComponentName(appContext, PlaybackService::class.java))
-        val future = MediaController.Builder(appContext, token).buildAsync()
+        val future = MediaController.Builder(appContext, token)
+            .setConnectionHints(android.os.Bundle().apply { putBoolean(HINT_SCREEN, true) }).buildAsync()
         future.addListener({
             connecting = false
             runCatching { future.get() }.onSuccess { mediaController ->
@@ -113,16 +112,7 @@ class PlayerController(context: Context) {
                     player.getMediaItemAt(index).localConfiguration?.uri?.let { it != queue[index].uri } == true
             }) {
             queue = (0 until player.mediaItemCount).map { i ->
-                val item = player.getMediaItemAt(i); val m = item.mediaMetadata; val uri = item.localConfiguration?.uri ?: Uri.EMPTY
-                Track(item.mediaId.toLongOrNull() ?: uri.toString().hashCode().toLong(), uri,
-                    m.title?.toString() ?: "Faixa", m.artist?.toString() ?: "Artista desconhecido",
-                    m.albumArtist?.toString() ?: m.artist?.toString() ?: "Artista desconhecido",
-                    m.albumTitle?.toString() ?: "Sem álbum", m.trackNumber ?: 0, m.discNumber ?: 0,
-                    m.extras?.getLong("app.cobre.track.duration") ?: 0, m.recordingYear ?: 0,
-                    sourceUri = m.extras?.getString("app.cobre.track.origin")?.let(Uri::parse),
-                    desktopHostId = m.extras?.getString(HANDOFF_HOST),
-                    albumEditionId = m.extras?.getString("app.cobre.track.edition"),
-                    folderKey = m.extras?.getString("app.cobre.track.folder"))
+                player.getMediaItemAt(i).toTrack()
             }
         }
         val index = player.currentMediaItemIndex.takeIf { it >= 0 } ?: 0
@@ -177,7 +167,7 @@ class PlayerController(context: Context) {
     private fun restoreQueue(player: MediaController) {
         restoreJob = restoreScope.launch {
             val restored = withContext(Dispatchers.IO) {
-                val snapshot = readSavedQueue() ?: return@withContext null
+                val snapshot = PlaybackMemory.read(appContext) ?: return@withContext null
                 snapshot to snapshot.tracks.map(::mediaItem)
             }
             if (controller !== player) return@launch
@@ -188,8 +178,9 @@ class PlayerController(context: Context) {
                     queue = saved.tracks
                     player.shuffleModeEnabled = saved.shuffleEnabled
                     player.repeatMode = saved.repeatMode
+                    // Sem pausar: se o botão do fone acabou de pedir para tocar, o pedido continua valendo.
                     player.setMediaItems(items, saved.currentIndex, saved.positionMs)
-                    player.pause()
+                    if (player.playWhenReady) player.prepare()
                     lastSavedOptions = QueueOptions(saved.currentIndex, saved.shuffleEnabled, saved.repeatMode)
                     lastSavedTracks = queue
                     lastSavedPositionMs = saved.positionMs
@@ -203,71 +194,22 @@ class PlayerController(context: Context) {
         }
     }
 
-    private fun readSavedQueue(): SavedPlayback? = runCatching {
-        val json = playbackPrefs.getString(KEY_QUEUE, null)?.let(::JSONObject) ?: return null
-        val items = json.optJSONArray("tracks") ?: return null
-        if (items.length() > MAX_PERSISTED_QUEUE) return null
-        val tracks = buildList {
-            for (index in 0 until items.length()) {
-                val item = items.optJSONObject(index) ?: continue
-                val uri = Uri.parse(item.optString("uri"))
-                if (uri.scheme !in setOf("content", "file", "http", "https")) continue
-                add(Track(
-                    id = item.optLong("id", uri.toString().hashCode().toLong()), uri = uri,
-                    title = item.optString("title", "Faixa"), artist = item.optString("artist", "Artista desconhecido"),
-                    albumArtist = item.optString("albumArtist", item.optString("artist", "Artista desconhecido")),
-                    album = item.optString("album", "Sem álbum"), trackNumber = item.optInt("trackNumber"),
-                    discNumber = item.optInt("discNumber"), durationMs = item.optLong("durationMs"), year = item.optInt("year"),
-                    sourceUri = item.optString("sourceUri").takeIf(String::isNotBlank)?.let(Uri::parse),
-                    desktopHostId = item.optString("desktopHostId").takeIf(String::isNotBlank),
-                    albumEditionId = item.optString("albumEditionId").takeIf(catalogEditionId::matches),
-                    folderKey = item.optString("folderKey").takeIf(String::isNotBlank),
-                ))
-            }
-        }
-        if (tracks.isEmpty()) return null
-        SavedPlayback(
-            tracks = tracks,
-            currentIndex = json.optInt("currentIndex").coerceIn(0, tracks.lastIndex),
-            positionMs = playbackPrefs.getLong(KEY_POSITION, json.optLong("positionMs")).coerceAtLeast(0),
-            shuffleEnabled = json.optBoolean("shuffleEnabled"),
-            repeatMode = json.optInt("repeatMode").takeIf { it in Player.REPEAT_MODE_OFF..Player.REPEAT_MODE_ALL } ?: Player.REPEAT_MODE_OFF,
-        )
-    }.getOrNull()
-
     private fun persistQueue(player: Player, force: Boolean) {
         if (restoring) return
         val position = player.currentPosition.coerceAtLeast(0)
         val options = QueueOptions(player.currentMediaItemIndex.coerceAtLeast(0), player.shuffleModeEnabled, player.repeatMode)
         val queueChanged = lastSavedTracks !== queue || options != lastSavedOptions
         if (!force && !queueChanged && kotlin.math.abs(position - lastSavedPositionMs) < SAVE_POSITION_INTERVAL_MS) return
-        val edit = playbackPrefs.edit().putLong(KEY_POSITION, position)
-        if (queueChanged) edit.putString(KEY_QUEUE, encodeQueue(options, position))
+        val edit = playbackPrefs.edit().putLong(PlaybackMemory.KEY_POSITION, position)
+        if (queueChanged) edit.putString(PlaybackMemory.KEY_QUEUE, encodeQueue(options, position))
         edit.apply()
         lastSavedTracks = queue
         lastSavedOptions = options
         lastSavedPositionMs = position
     }
 
-    private fun encodeQueue(options: QueueOptions, position: Long): String {
-        val tracks = JSONArray().apply {
-            queue.take(MAX_PERSISTED_QUEUE).forEach { track ->
-                put(JSONObject().apply {
-                    put("id", track.id); put("uri", track.uri.toString()); put("title", track.title)
-                    put("artist", track.artist); put("albumArtist", track.albumArtist); put("album", track.album)
-                    put("trackNumber", track.trackNumber); put("discNumber", track.discNumber)
-                    put("durationMs", track.durationMs); put("year", track.year)
-                    put("sourceUri", track.sourceUri?.trackAddress()); put("desktopHostId", track.desktopHostId)
-                    put("albumEditionId", track.albumEditionId); put("folderKey", track.folderKey)
-                })
-            }
-        }
-        val json = JSONObject().apply {
-            put("tracks", tracks); put("currentIndex", options.index)
-            put("positionMs", position); put("shuffleEnabled", options.shuffle); put("repeatMode", options.repeat)
-        }
-        return json.toString()
-    }
+    private fun encodeQueue(options: QueueOptions, position: Long): String =
+        PlaybackMemory.encode(SavedPlayback(queue, options.index, position, options.shuffle, options.repeat))
 
     fun play(tracks: List<Track>, index: Int = 0) = startPlayback(tracks, index, inOrder = false)
 
@@ -325,6 +267,19 @@ class PlayerController(context: Context) {
             sync(p, forceSave = true)
         }
     }
+    /** Coloca logo depois da faixa atual, também com o aleatório ligado. */
+    fun playNext(tracks: List<Track>) {
+        if (tracks.isEmpty()) return
+        val p = controller
+        if (p == null || p.mediaItemCount == 0) return addToQueue(tracks)
+        val at = (p.currentMediaItemIndex + 1).coerceIn(0, queue.size)
+        queue = queue.toMutableList().also { it.addAll(at, tracks) }
+        p.addMediaItems(at, tracks.map(::mediaItem))
+        if (p.shuffleModeEnabled) p.sendCustomCommand(androidx.media3.session.SessionCommand(CMD_PLAY_NEXT, android.os.Bundle.EMPTY),
+            android.os.Bundle().apply { putInt("index", at); putInt("count", tracks.size); putInt("size", queue.size) })
+        sync(p, forceSave = true)
+    }
+
     private fun appendPendingTracks() {
         val tracks = pendingAdditions
         pendingAdditions = emptyList()
@@ -429,16 +384,9 @@ class PlayerController(context: Context) {
         controller = null
     }
 
-    private data class SavedPlayback(
-        val tracks: List<Track>, val currentIndex: Int, val positionMs: Long,
-        val shuffleEnabled: Boolean, val repeatMode: Int,
-    )
     private data class QueueOptions(val index: Int, val shuffle: Boolean, val repeat: Int)
 
     private companion object {
-        const val KEY_QUEUE = "saved_queue"
-        const val KEY_POSITION = "saved_position"
-        const val MAX_PERSISTED_QUEUE = 2_000
         const val SAVE_POSITION_INTERVAL_MS = 10_000L
     }
 }
