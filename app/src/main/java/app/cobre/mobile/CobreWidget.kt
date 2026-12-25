@@ -42,7 +42,7 @@ class CobreWidget : AppWidgetProvider() {
 
         fun inUse(context: Context) = ids(context).isNotEmpty()
 
-        fun savedState(context: Context): WidgetState = PlaybackMemory.read(context)?.let { saved ->
+        internal fun savedState(context: Context): WidgetState = PlaybackMemory.read(context)?.let { saved ->
             val track = saved.tracks[saved.currentIndex]
             WidgetState(track.title, track.artist, playing = false, hasQueue = true)
         } ?: WidgetState("Cobre", "Toque para escolher uma música", playing = false, hasQueue = false)
@@ -63,12 +63,12 @@ class CobreWidget : AppWidgetProvider() {
             else runCatching { file.outputStream().use { cover.compress(Bitmap.CompressFormat.JPEG, 85, it) } }
         }
 
-        fun show(context: Context, state: WidgetState, cover: Bitmap?) {
+        internal fun show(context: Context, state: WidgetState, cover: Bitmap?) {
             val ids = ids(context)
             if (ids.isNotEmpty()) AppWidgetManager.getInstance(context).updateAppWidget(ids, views(context, state, cover))
         }
 
-        fun views(context: Context, state: WidgetState, cover: Bitmap?) = RemoteViews(context.packageName, R.layout.widget_cobre).apply {
+        internal fun views(context: Context, state: WidgetState, cover: Bitmap?) = RemoteViews(context.packageName, R.layout.widget_cobre).apply {
             setTextViewText(R.id.widget_title, state.title)
             setTextViewText(R.id.widget_artist, state.artist)
             if (cover != null) setImageViewBitmap(R.id.widget_cover, cover) else setImageViewResource(R.id.widget_cover, R.drawable.ic_stat_cobre)
