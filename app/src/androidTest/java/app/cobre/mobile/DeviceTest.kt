@@ -322,7 +322,7 @@ class DeviceTest {
         val mini = device.wait(Until.findObject(By.desc("Pausar")), 5_000)
         assertNotNull("miniplayer", mini)
         device.click(device.displayWidth / 3, mini.visibleCenter.y)
-        val more = device.wait(Until.findObject(By.text("Mais")), 8_000)
+        val more = device.wait(Until.findObject(By.text("MAIS")), 8_000)
         picture(device, "3b-player")
         assertNotNull("player aberto", more)
         tap(more)
