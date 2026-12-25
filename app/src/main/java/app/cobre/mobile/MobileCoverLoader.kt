@@ -1,5 +1,6 @@
 package app.cobre.mobile
 
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
@@ -43,6 +44,15 @@ internal data class CoverRequest(
     val desktopAccess: DesktopThumbnailAccess?,
 )
 
+/** Quanto do cache de capas manter para cada aviso de memória do Android; nulo quando não há nada a soltar. */
+@Suppress("DEPRECATION") // os níveis antigos ainda chegam do Android 10 ao 13
+internal fun coverBytesToKeep(level: Int, maxBytes: Int): Int? = when {
+    level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND -> 0
+    level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> maxBytes / 4
+    level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> maxBytes / 2
+    else -> null
+}
+
 internal class MobileCoverLoader(
     context: Context,
     private val artwork: CoverArtworkRepository,
@@ -61,6 +71,12 @@ internal class MobileCoverLoader(
     private val remoteReads = Semaphore(3)
     private val localLocks = List(16) { Mutex() }
     private val remoteLocks = List(16) { Mutex() }
+
+    /** Fora da tela, as capas voltam do disco: o Android recupera a memória e a reprodução continua com folga. */
+    fun trimMemory(level: Int) {
+        val keep = coverBytesToKeep(level, bitmaps.maxSize()) ?: return
+        if (keep == 0) bitmaps.evictAll() else bitmaps.trimToSize(keep)
+    }
 
     fun cached(request: CoverRequest): Bitmap? = requestKeys.get(request)?.let(bitmaps::get)
 

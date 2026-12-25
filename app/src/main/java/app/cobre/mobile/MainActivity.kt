@@ -654,6 +654,17 @@ class MainActivity:ComponentActivity(){
     var selectedRecord by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     val motion = animationsEnabled()
     val coverLoader = remember { MobileCoverLoader(context, coverArtwork, desktopLibrary, accountRepo) }
+    androidx.compose.runtime.DisposableEffect(coverLoader) {
+        val callbacks = object : android.content.ComponentCallbacks2 {
+            override fun onTrimMemory(level: Int) = coverLoader.trimMemory(level)
+            override fun onConfigurationChanged(newConfig: android.content.res.Configuration) = Unit
+            @Deprecated("Android antigo")
+            override fun onLowMemory() = coverLoader.trimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
+        }
+        val app = context.applicationContext
+        app.registerComponentCallbacks(callbacks)
+        onDispose { app.unregisterComponentCallbacks(callbacks) }
+    }
     val thumbnailAccess = remember(shelfScope.desktopAddress, shelfScope.host, shelfScope.grant,
         shelfScope.server, shelfScope.email, desktopShelfAllowed) {
         if (!desktopShelfAllowed || !shelfScope.paired) null
