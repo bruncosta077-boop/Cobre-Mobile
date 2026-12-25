@@ -673,8 +673,18 @@ class MainActivity:ComponentActivity(){
                 shelfScope.server, shelfScope.email)
         }
     }
+    val actionScope = rememberCoroutineScope()
+    var playlistTracks by remember { mutableStateOf<List<Track>?>(null) }
+    playlistTracks?.let { chosen -> AddToPlaylistDialog(chosen, collections, actionScope) { playlistTracks = null } }
+    val trackActions = remember(player) {
+        TrackActions(playNext = {
+            player.playNext(it)
+            Toast.makeText(context, if (it.size == 1) "Toca em seguida." else "${it.size} faixas tocam em seguida.", Toast.LENGTH_SHORT).show()
+        }, addToPlaylist = { playlistTracks = it })
+    }
     CompositionLocalProvider(
         LocalMobileCoverLoader provides coverLoader,
+        LocalTrackActions provides trackActions,
         LocalCoverRevision provides coverEditRevision,
         LocalCoverAuthorization provides "${collectionGrant.orEmpty()}:$desktopAuthorizationRevision",
         LocalDesktopThumbnailAccess provides thumbnailAccess,
@@ -769,7 +779,7 @@ class MainActivity:ComponentActivity(){
                     } else CollectionsPage(
                         collections, availableDesktopPlaylists, desktopPlaylistsLimited, player::play,
                         { list, index -> playAvailable(list, index, player::playInOrder) }, player::addToQueue,
-                        player::addToQueue, ::downloadTracksBatch,
+                        player::addToQueue, ::downloadTracksBatch, library = librarySnapshot?.tracksBySource?.get(LibrarySource.All).orEmpty(),
                         offlinePlaylistAction = { playlist ->
                             pinnedLibrary?.let {
                                 val group = playlist.offlineGroup()

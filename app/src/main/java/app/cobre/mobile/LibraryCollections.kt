@@ -312,6 +312,42 @@ class LibraryCollections private constructor(context: Context) {
         }}
     }
 
+    /** Acrescenta no fim as faixas que ainda não estão na playlist. Devolve quantas entraram. */
+    suspend fun addToPlaylist(name: String, tracks: List<Track>): Int {
+        ensureLoaded()
+        val current = playlists.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: return 0
+        val known = current.tracks.mapTo(HashSet()) { safeStoredTrackUri(it.uri) }
+        val added = tracks.filter { known.add(safeStoredTrackUri(it.uri)) }
+        return if (added.isNotEmpty() && editPlaylist(current.name, tracks = current.tracks + added)) added.size else 0
+    }
+
+    /** Troca o nome, as faixas ou a ordem de uma playlist, tudo ou nada. */
+    suspend fun editPlaylist(name: String, newName: String = name, tracks: List<Track>? = null): Boolean {
+        ensureLoaded()
+        return mutations.withLock { withContext(Dispatchers.IO) {
+            val cleanName = newName.trim().take(60)
+            if (cleanName.isBlank() || playlists.any { it.name.equals(cleanName, true) && !it.name.equals(name, true) }) return@withContext false
+            val db = database.writableDatabase
+            db.beginTransaction()
+            try {
+                val id = db.query("playlists", arrayOf("_id"), "name = ? COLLATE NOCASE", arrayOf(name), null, null, null)
+                    .use { if (it.moveToFirst()) it.getLong(0) else return@withContext false }
+                if (cleanName != name) db.update("playlists", ContentValues().apply { put("name", cleanName) }, "_id = ?", arrayOf(id.toString()))
+                if (tracks != null) {
+                    db.delete("playlist_tracks", "playlist_id = ?", arrayOf(id.toString()))
+                    tracks.forEachIndexed { index, track ->
+                        db.insertOrThrow("playlist_tracks", null, trackValues(track).apply { put("playlist_id", id); put("position", index) })
+                    }
+                }
+                db.setTransactionSuccessful()
+            } catch (_: android.database.SQLException) {
+                return@withContext false
+            } finally { db.endTransaction() }
+            playlists = readPlaylists()
+            true
+        }}
+    }
+
     suspend fun deletePlaylist(name: String) {
         ensureLoaded()
         mutations.withLock { withContext(Dispatchers.IO) {

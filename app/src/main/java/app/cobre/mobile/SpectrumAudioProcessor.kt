@@ -65,6 +65,9 @@ internal class SpectrumAudioProcessor : BaseAudioProcessor() {
         if (SpectrumBus.enabled) {
             runCatching { analyze(inputBuffer.duplicate().order(ByteOrder.nativeOrder())) }
         }
+        if (LoudnessBus.enabled) {
+            runCatching { measure(inputBuffer.duplicate().order(ByteOrder.nativeOrder())) }
+        }
         val output = replaceOutputBuffer(size)
         output.put(inputBuffer)
         output.flip()
@@ -97,6 +100,18 @@ internal class SpectrumAudioProcessor : BaseAudioProcessor() {
                 sinceLast = 0
                 publish()
             }
+        }
+    }
+
+    private fun measure(buffer: ByteBuffer) = LoudnessBus.use(sampleRate) { meter ->
+        val bytes = if (isFloat) 4 else 2
+        val frame = channels * bytes
+        val right = if (channels > 1) bytes else 0
+        var at = buffer.position()
+        while (at + frame <= buffer.limit()) {
+            if (isFloat) meter.add(buffer.getFloat(at), buffer.getFloat(at + right))
+            else meter.add(buffer.getShort(at) / 32768f, buffer.getShort(at + right) / 32768f)
+            at += frame
         }
     }
 
