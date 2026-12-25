@@ -3,6 +3,7 @@
 ## 0.82.1 — Ordem alfabética em português
 
 - Artistas, álbuns e playlists com acento aparecem no lugar certo, como na TV. Antes, nomes como Ângela e Órgão iam para depois do Z.
+- Álbuns em japonês, russo, árabe e outros alfabetos têm nota e capa próprias. Antes, uma nota ou capa valia para todos eles; confira as desses álbuns e refaça se for preciso.
 
 ## 0.82.0 — Busca de letras mais confiável
 

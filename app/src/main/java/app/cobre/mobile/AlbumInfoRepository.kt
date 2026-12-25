@@ -10,7 +10,6 @@ import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
-import java.text.Normalizer
 
 data class AlbumEdition(
     val id: String,
@@ -249,8 +248,7 @@ class AlbumInfoRepository {
         }
     }.trim() }.orEmpty()
 
-    private fun norm(value: String) = Normalizer.normalize(value.trim().lowercase(), Normalizer.Form.NFD)
-        .replace(Regex("\\p{Mn}+"), "").replace(Regex("[^a-z0-9]+"), "")
+    private fun norm(value: String) = catalogNameKey(value)
     private fun encode(value: String) = URLEncoder.encode(value, Charsets.UTF_8.name())
 
     private companion object {
