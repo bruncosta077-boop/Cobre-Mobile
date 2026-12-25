@@ -1,10 +1,10 @@
 # Cobre Mobile — status
 
-Atualizado em 2026-12-25. O código está na 0.82.1, que aguarda publicação; a Release mais recente é a [0.82.0](https://github.com/bruncosta077-boop/Cobre-Mobile/releases/tag/mobile-v0.82.0). Consulte CHANGELOG.md para as notas detalhadas.
+Atualizado em 2026-12-25. A Release mais recente é a [0.82.1](https://github.com/bruncosta077-boop/Cobre-Mobile/releases/tag/mobile-v0.82.1). Consulte CHANGELOG.md para as notas detalhadas.
 
 ## Estado atual
 
-- O APK e o AAB assinados da 0.82.1 são gerados quando a Release for publicada.
+- O APK e o AAB assinados da 0.82.1 estão na Release.
 - Artistas, álbuns e playlists são ordenados em pt-BR. A mudança passou nos testes do CI; não foi conferida em aparelho físico.
 - A letra vem do arquivo ao lado da faixa, das tags, do Desktop ou do LRCLIB, com preferência para a sincronizada. Erros transitórios e HTTP 429 não ficam armazenados como “sem letra”.
 - Em segundo plano, a memória das capas é devolvida ao Android. A mudança tem teste unitário; não foi medida em aparelho físico.
